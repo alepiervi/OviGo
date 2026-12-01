@@ -718,7 +718,7 @@ function viewTour(id){
     ${(t.programma||[]).map((g,i)=>{ const h = g.hotel!=null && g.hotel!=='' ? (t.hotel||[])[+g.hotel] : null; return `<div class="day"><div class="d">${i+1}°<small>giorno</small><small>${g.data?fdate(g.data,'short').replace(/ \d{4}$/,''):''}</small></div><div><b>${esc(g.titolo)}</b><div class="small" style="white-space:pre-line">${esc(g.testo)}</div>${h?`<div class="hotel">🏨 <b>${esc(h.nome)}</b> ${'★'.repeat(+h.stelle||0)} · ${esc(h.zona||'')}${h.note?'<br><span class="muted">'+esc(h.note)+'</span>':''}${h.link?` · <a href="${esc(h.link)}" target="_blank" rel="noopener">sito hotel</a>`:''}${hotelExtra(t,+g.hotel)}</div>`:''}${g.mezzo||g.orario?`<div class="tiny muted" style="margin-top:4px">${g.mezzo?'🚌 '+esc(g.mezzo):''} ${g.orario?'🕑 '+esc(g.orario):''}</div>`:''}</div></div>`; }).join('')}`;
   } else if(tab==='quote'){
     if(t.prezzoMode==='totale') body = '';
-    else if(!hasRooms(t)) body = `<table><tr><th>Partecipante</th><th class="num">Quota a persona</th></tr><tr><td>Adulto</td><td class="num"><b>${eur(personPrice(t,null,''))}</b></td></tr>${t.scontoBambino?`<tr><td>Bambino sotto 12 anni</td><td class="num">${eur(personPrice(t,null,6))}</td></tr>`:''}</table>`;
+    else if(!hasRooms(t)) body = `<table><tr><th>Partecipante</th><th class="num">Quota a persona</th></tr><tr><td>Adulto</td><td class="num"><b>${eur(personPrice(t,null,''))}</b></td></tr>${haBambini(t)?`<tr><td>Bambino sotto ${etaMaxB(t)} anni</td><td class="num">${eur(personPrice(t,null,0))}</td></tr>`:''}</table>`;
     if(t.prezzoMode==='totale'){
       const rf = roomsFree(t);
       body = `<table><tr><th>Sistemazione</th><th class="num">Quota a persona, tutto compreso</th><th class="num">Disponibilità</th></tr>${hasRooms(t)?Object.keys(CAMERE).filter(k=>(t.camere||{})[k]&&t.camere[k].n>0).map(k=>`<tr><td>${roomName(t,k)}</td><td class="num"><b>${eur(personPrice(t,k,''))}</b></td><td class="num">${rf[k]?rf[k]+(isCrociera(t)?' cabine':' camere'):'esaurite'}</td></tr>`).join(''):`<tr><td>Adulto</td><td class="num"><b>${eur(personPrice(t,null,''))}</b></td><td></td></tr>`}</table><p class="small muted">Prezzo unico del pacchetto.</p>`;
@@ -1430,7 +1430,7 @@ function tourEditor(){
       <div class="grid g3">${inp('mezzo.bloccati','Posti riservati (staff, guida)',{kind:'nums',help:'Es. 1, 2'})}${inp('mezzo.netto','Costo netto pullman € (IVA inclusa)',{type:'number'})}${inp('mezzo.markup','Ricarico %',{type:'number'})}</div>
       <div class="row" style="margin-bottom:10px"><button class="btn sm" onclick="openBusCalc()">Calcola il costo del pullman</button><button class="btn sm" onclick="openGiro()">Ottimizza il giro di raccolta</button></div>
       <div class="notice blue small" id="busbox">Diviso per passeggero: <b>${capacity(t)}</b> posti paganti → netto ${eur((+t.mezzo.netto||0)/(capacity(t)||1))} a persona → vendita <b>${eur(busPP(t))}</b></div>`;
-    if(!hasRooms(t)) body += `<h3 style="margin-top:18px">Quota a persona</h3><div class="grid g3">${inp('quota.netto','Netto servizi a persona € (guide, ingressi, pranzo)',{type:'number'})}${inp('quota.markup','Ricarico %',{type:'number'})}${inp('scontoBambino','Sconto bambini <12 anni %',{type:'number'})}</div>`;
+    if(!hasRooms(t)) body += `<div class="notice blue small" style="margin-top:14px">La quota a persona per adulti e bambini si imposta nella scheda «Quote e margini».</div>`;
     body += `<h3 style="margin-top:18px">${hasBus(t)?'Punti di raccolta':'Punti di ritrovo / imbarco'}</h3><p class="tiny muted">Il primo è il punto di ritrovo e partenza; gli altri sono raccolte lungo il percorso.</p>${(t.punti||[]).map((p,i)=>`<div class="grid" style="grid-template-columns:2fr 1fr auto;gap:10px;align-items:end">${inp('punti.'+i+'.luogo',i===0?'Punto di ritrovo e partenza':'Altro punto di raccolta')}${inp('punti.'+i+'.orario','Orario')}<div class="field"><button class="btn sm ghost" onclick="delRow('punti',${i})">×</button></div></div>`).join('')}<button class="btn sm" onclick="addRow('punti',{luogo:'',orario:''})">+ Aggiungi punto di raccolta</button>`;
     body += `<h3 style="margin-top:18px">Costi extra e supplementi</h3><p class="tiny muted">Es. sosta supplementare, autista aggiuntivo, cena extra facoltativa. Il netto entra nei costi; la vendita, se presente, viene proposta al cliente.</p>${(t.extra||[]).map((e,i)=>`<div class="grid g4" style="align-items:end">${inp('extra.'+i+'.nome','Voce')}${inp('extra.'+i+'.netto','Netto €',{type:'number'})}${inp('extra.'+i+'.vendita','Vendita al cliente € (0 = incluso)',{type:'number'})}<div class="field"><button class="btn sm ghost" onclick="delRow('extra',${i})">Rimuovi</button></div></div>`).join('')}<button class="btn sm" onclick="addRow('extra',{nome:'',netto:0,vendita:0})">+ Aggiungi costo extra</button>`;
   } else if(et==='servizi'){
@@ -1438,10 +1438,11 @@ function tourEditor(){
   } else if(et==='foto'){
     body = mediaEditor(t);
   } else if(et==='quote'){
-    body = can('prezzi') ? `${editorQuoteOpts(t)}<div id="quotebox">${quoteBox(t)}</div>` : '<div class="notice">Il tuo profilo collaboratore non può vedere né modificare i prezzi.</div>';
+    body = can('prezzi') ? `${hasRooms(t)?'':quotaPersonaEditor(t)}${editorQuoteOpts(t)}<div id="quotebox">${quoteBox(t)}</div>` : '<div class="notice">Il tuo profilo collaboratore non può vedere né modificare i prezzi.</div>';
   } else {
     body = `<div class="grid g2">${inp('comprende','La quota comprende (una voce per riga)',{kind:'list'})}${inp('nonComprende','La quota non comprende (una voce per riga)',{kind:'list'})}</div>
-    <div class="field"><label>Documenti richiesti ai partecipanti</label><div class="chips">${['Carta d\'identità','Passaporto','Codice fiscale','Tessera sanitaria'].map(x=>`<span class="chip ${(t.documenti||[]).includes(x)?'on':''}" onclick="toggleDoc(${JSON.stringify(x).replace(/"/g,'&quot;')})">${x}</span>`).join('')}</div></div>
+    <div class="field"><label>Documenti richiesti ai partecipanti</label><p class="tiny muted" style="margin:0 0 6px">Tocca un documento per chiederlo o toglierlo. Solo quelli evidenziati vengono richiesti.</p><div class="chips" data-testid="doc-chips">${[...new Set(['Carta d\'identità','Passaporto','Codice fiscale','Tessera sanitaria',...(t.documenti||[])])].map((x,i)=>`<span class="chip ${(t.documenti||[]).includes(x)?'on':''}" data-testid="doc-chip-${i}" onclick="toggleDoc(${JSON.stringify(x).replace(/"/g,'&quot;')})">${esc(x)}${(t.documenti||[]).includes(x)?' ✓':''}</span>`).join('')}</div>
+    <div class="row" style="margin-top:8px;max-width:520px"><input id="doc_new" data-testid="doc-new-input" placeholder="Altro documento (es. Green pass, certificato medico)" onkeydown="if(event.key==='Enter'){event.preventDefault();addDoc()}"><button class="btn sm" data-testid="doc-add-btn" onclick="addDoc()">+ Aggiungi</button></div></div>
     ${inp('condizioni','Condizioni di viaggio e politiche bambini',{area:1})}`;
   }
   const err = tourErrors(t);
@@ -1456,7 +1457,7 @@ function quoteBox(t){
   const hotel = hasRooms(t), c = costiNetti(t), comm = settings().commissione||4;
   let rows = '', fullRev = 0;
   if(hotel) Object.keys(CAMERE).forEach(k=>{ const r=t.camere[k]; if(!r||!r.n) return; const pp=personPrice(t,k,''); fullRev += pp*CAMERE[k].p*r.n; rows += `<tr><td>${CAMERE[k].l} × ${r.n}</td><td class="num">${eur(r.netto)}</td><td class="num">${eur(roomPP(t,k))}</td><td class="num">${eur(busPP(t))}</td><td class="num"><b>${eur(pp)}</b></td><td class="num">${eur(r.netto*CAMERE[k].p*r.n)}</td></tr>`; });
-  else { const pp = personPrice(t,null,''); fullRev = pp*capacity(t); rows = `<tr><td>Adulto</td><td class="num">${eur((t.quota||{}).netto)}</td><td class="num">${eur(vend((t.quota||{}).netto,(t.quota||{}).markup))}</td><td class="num">${hasBus(t)?eur(busPP(t)):'—'}</td><td class="num"><b>${eur(pp)}</b></td><td class="num">${eur(c.quota)}</td></tr>`; }
+  else { const pp = personPrice(t,null,''); fullRev = pp*capacity(t); rows = `<tr><td>Adulto</td><td class="num">${eur((t.quota||{}).netto)}</td><td class="num">${eur(vend((t.quota||{}).netto,(t.quota||{}).markup))}</td><td class="num">${hasBus(t)?eur(busPP(t)):'—'}</td><td class="num"><b>${eur(pp)}</b></td><td class="num">${eur(c.quota)}</td></tr>${haBambini(t)?`<tr data-testid="quota-bambino-row"><td>Bambino fino a ${etaMaxB(t)-1} anni</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num"><b>${eur(personPrice(t,null,0))}</b></td><td class="num">—</td></tr>`:''}`; }
   const seatsByRooms = hotel ? Object.keys(CAMERE).reduce((s,k)=>s+((t.camere[k]||{}).n||0)*CAMERE[k].p,0) : capacity(t);
   const margin = fullRev - c.tot;
   return `<h3>Quote pubblicate</h3><div class="card" style="overflow-x:auto"><table><tr><th>Sistemazione</th><th class="num">Netto pp</th><th class="num">Vendita pp</th><th class="num">Trasporto pp</th><th class="num">Quota pubblicata</th><th class="num">Costo struttura</th></tr>${rows}</table></div>
@@ -1486,9 +1487,22 @@ function updateSummary(){
   Object.keys(CAMERE).forEach(k=>{ const e=document.getElementById('vp_'+k); if(e) e.textContent = eur(roomPP(t,k)); });
   const bb = document.getElementById('busbox'); if(bb) bb.innerHTML = `Diviso per passeggero: <b>${capacity(t)}</b> posti paganti → netto ${eur((+t.mezzo.netto||0)/(capacity(t)||1))} a persona → vendita <b>${eur(busPP(t))}</b>`;
   const qb = document.getElementById('quotebox'); if(qb) qb.innerHTML = quoteBox(t);
+  const qa = document.querySelector('[data-testid=quota-adulto]'), qc = document.querySelector('[data-testid=quota-bambino]');
+  if(qa) qa.textContent = eur(personPrice(t,null,'')); if(qc) qc.textContent = haBambini(t) ? eur(personPrice(t,null,0)) : '= adulto';
 }
 function toggleTag(tag, on){ const a = new Set(UI.draft.tags||[]); on?a.add(tag):a.delete(tag); UI.draft.tags=[...a]; }
-function toggleDoc(x){ const a = new Set(UI.draft.documenti||[]); a.has(x)?a.delete(x):a.add(x); UI.draft.documenti=[...a]; renderAll(); }
+function toggleDoc(x){ const a = new Set(UI.draft.documenti||[]); a.has(x)?a.delete(x):a.add(x); UI.draft.documenti=[...a]; UI.draft._autoDoc = false; renderAll(); }
+function addDoc(){ const x = val('doc_new'); if(!x) return; const a = new Set(UI.draft.documenti||[]); a.add(x); UI.draft.documenti=[...a]; UI.draft._autoDoc = false; renderAll(); }
+function etaMaxB(t){ return Math.max(1, +t.etaMaxBambini || 12); }
+function haBambini(t){ return +t.scontoBambino>0 || +t.quotaBambino>0; }
+function quotaPersonaEditor(t){
+  const ad = personPrice(t,null,''), ch = personPrice(t,null,0);
+  return `<div class="card pad" style="margin-bottom:16px" data-testid="quota-persona-editor"><h3>Quota a persona</h3>
+  <p class="tiny muted">Il prezzo finale comprende ${hasBus(t)?'il posto in pullman (dalla scheda «Pullman e raccolta») e ':''}i servizi obbligatori.</p>
+  <div class="grid g3">${inp('quota.netto','Netto servizi a persona € (guide, ingressi, pranzo)',{type:'number'})}${inp('quota.markup','Ricarico %',{type:'number'})}<div class="field"><label>Quota adulto</label><div class="kpi"><div class="v" data-testid="quota-adulto">${eur(ad)}</div></div></div></div>
+  <h3 style="margin-top:12px">Bambini</h3>
+  <div class="grid g4">${inp('etaMaxBambini','Bambini sotto i … anni',{type:'number',ph:'12'})}${inp('scontoBambino','Sconto sulla quota adulto %',{type:'number'})}${inp('quotaBambino','Oppure quota bambino fissa €',{type:'number',help:'Se la compili, sostituisce lo sconto'})}<div class="field"><label>Quota bambino</label><div class="kpi"><div class="v" data-testid="quota-bambino">${haBambini(t)?eur(ch):'= adulto'}</div></div></div></div></div>`;
+}
 function addRow(k, obj){ (UI.draft[k] = UI.draft[k]||[]).push(obj); renderAll(); }
 function delRow(k, i){ UI.draft[k].splice(i,1); renderAll(); }
 function genDays(){
@@ -2302,8 +2316,8 @@ function serviziPP(t, soloObblig){
 }
 function roomPP(t, tipo, pos){ const c = (t.camere||{})[tipo]; if(!c) return 0; return vend(nettoPos(c, tipo, pos||0, false).n, markupEff(c, tipo)); }
 function personPrice(t, tipo, eta, pos, mezziPropri){
-  const child = eta!=='' && eta!=null && +eta < 12; const sc = +t.scontoBambino||0; let base;
-  if(!hasRooms(t)){ base = vend((t.quota||{}).netto, (t.quota||{}).markup) + (hasBus(t)?busPP(t):0); if(child) base = Math.round(base*(1-sc/100)); }
+  const child = eta!=='' && eta!=null && +eta < etaMaxB(t); const sc = +t.scontoBambino||0; let base;
+  if(!hasRooms(t)){ if(child && +t.quotaBambino>0) return Math.round(+t.quotaBambino); base = vend((t.quota||{}).netto, (t.quota||{}).markup) + (hasBus(t)?busPP(t):0); if(child) base = Math.round(base*(1-sc/100)); }
   else {
     const c = (t.camere||{})[tipo] || {}; const r = nettoPos(c, tipo, pos||0, child);
     base = vend(r.n, markupEff(c, tipo));
@@ -3053,7 +3067,7 @@ function payExtraButtons(t, b, TT){
   const n = b.pax, piano = pianoSalvadanaio(t, TT.tot);
   return `<div class="grid g2" style="margin-top:8px">${n>1?`<button class="btn ghost" onclick="confirmBooking('quota')">Paga solo la tua quota (${eur(Math.round(TT.tot/n))} circa): gli altri ricevono un link</button>`:'<span></span>'}<button class="btn ghost" onclick="confirmBooking('salvadanaio')">Salvadanaio: ${piano.length} rate mensili da ${eur(piano[0].importo)}</button></div>`;
 }
-function quoteBox(b){
+function shareQuoteBox(b){
   if(!b.quote || b.stato==='annullata') return '';
   const base = location.href.split('#')[0];
   return `<div class="hotel small"><b>Ognuno paga la sua quota</b><table>${b.quote.map(q=>`<tr><td>${esc(q.nome)}</td><td class="num">${eur(q.importo)}</td><td>${q.pagata?'<span class="badge green">pagata</span>':`<button class="btn sm" onclick="copyText('Ciao! Questa è la tua quota per «${esc((S.tours[b.tourId]||{}).titolo||'').replace(/'/g,'')}»: ${eur(q.importo)}. Paga qui: ${base}#paga-${q.codice}')">Copia link</button> <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Ecco la tua quota per il viaggio: '+base+'#paga-'+q.codice)}">WhatsApp</a> <button class="btn sm ghost" onclick="openPayShare('${q.codice}')">Paga per lui</button>`}</td></tr>`).join('')}</table></div>`;
@@ -3351,7 +3365,7 @@ function offlinePack(bid){
 }
 function bookingExtras(b){
   const t = S.tours[b.tourId]; if(!t || b.tipo!=='prenotazione' || b.stato==='annullata') return '';
-  return `${quoteBox(b)}${autorizzazioneBox(b)}<div class="row small" style="margin-top:8px;gap:8px"><button class="btn sm ${b.contratto?'ghost':''}" onclick="openContratto('${b.id}')">${b.contratto?'Contratto firmato':'Firma il contratto'}</button>${(b.pagato||0)>0?`<button class="btn sm ghost" onclick="openFattura('${b.id}')">Fattura</button>`:''}<button class="btn sm ghost" onclick="offlinePack('${b.id}')">Salva sul telefono</button>${b.scontoGruppo?`<span class="badge green">sconto gruppo −${eur(b.scontoGruppo)} a persona</span>`:''}${b.tourOriginale?'<span class="badge">unito a un altro gruppo</span>':''}</div>`;
+  return `${shareQuoteBox(b)}${autorizzazioneBox(b)}<div class="row small" style="margin-top:8px;gap:8px"><button class="btn sm ${b.contratto?'ghost':''}" onclick="openContratto('${b.id}')">${b.contratto?'Contratto firmato':'Firma il contratto'}</button>${(b.pagato||0)>0?`<button class="btn sm ghost" onclick="openFattura('${b.id}')">Fattura</button>`:''}<button class="btn sm ghost" onclick="offlinePack('${b.id}')">Salva sul telefono</button>${b.scontoGruppo?`<span class="badge green">sconto gruppo −${eur(b.scontoGruppo)} a persona</span>`:''}${b.tourOriginale?'<span class="badge">unito a un altro gruppo</span>':''}</div>`;
 }
 
 /* ---------- versione in inglese ---------- */
@@ -3631,6 +3645,8 @@ function applicaTipo(t, forza){
   if(forza || vuoto(t.servizi)) t.servizi = clone(c.servizi||[]);
   if(forza || !(t.comprende||[]).length || t._autoComp) { t.comprende = (c.comprende||[]).slice(); t.nonComprende = (c.nonComprende||[]).slice(); t._autoComp = true; }
   if(c.documenti && (forza || t._autoDoc || (t.documenti||[]).join()==="Carta d'identità")){ t.documenti = c.documenti.slice(); t._autoDoc = true; }
+  else if(!c.documenti && (forza || t._autoDoc)){ t.documenti = ["Carta d'identità"]; t._autoDoc = false; }
+  if(t.tipo==='pullman' && t.dataInizio) t.dataFine = t.dataInizio;
   const m = t.mezzo || {};
   if(cf.bus){ if(!m._bus && (m._auto || forza || !(+m.netto))) t.mezzo = {descrizione:'Pullman GT 54 posti', posti:54, bloccati:[1,2], netto:0, markup:10, fornitore:'', _bus:true, _auto:true}; }
   else if(m._auto || m._bus || forza){ t.mezzo = {descrizione:cf.mezzo||'', posti:t.tipo==='vela'?10:(t.tipo==='crociera'?40:25), bloccati:[], netto:0, markup:10, fornitore:'', _auto:true}; }
