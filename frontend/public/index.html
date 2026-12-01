@@ -3163,7 +3163,8 @@ function qrSvg(text, size){
 }
 function openLocandina(tid){
   const t = S.tours[tid], org = S.orgs[t.orgId]||{}, link = location.href.split('#')[0]+'#tour-'+t.id;
-  const html = `<div class="flyer" id="flyer"><div class="fl-img">${art(t.tema, seedOf(t.id))}</div><div class="fl-body">
+  const fimg = locandinaImg(t);
+  const html = `<div class="flyer" id="flyer"><div class="fl-img">${fimg?`<img src="${cImg(fimg,1600)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block">`:art(t.tema, seedOf(t.id))}</div><div class="fl-body">
     <div class="fl-k">${t.privato?'Viaggio di gruppo · '+esc(t.gruppoNome||''):'Viaggio di gruppo'}${t.festivita?' · '+esc(FEST[t.festivita]):''}</div>
     <h1>${esc(t.titolo)}</h1><div class="fl-d">${frange(t.dataInizio,t.dataFine)} · ${durataG(t)}</div>
     <ul>${(t.programma||[]).slice(0,5).map((g,i)=>`<li><b>${i+1}° giorno</b> ${esc(g.titolo||'')}</li>`).join('')}</ul>
@@ -3177,7 +3178,10 @@ async function flyerImage(tid){
   const W = 1080, H = 1350, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
   const loadSvg = s => new Promise((res,rej)=>{ const i = new Image(); i.onload=()=>res(i); i.onerror=rej; i.src = 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(s); });
   x.fillStyle = '#fbf8f2'; x.fillRect(0,0,W,H);
-  try{ const a = await loadSvg(art(t.tema, seedOf(t.id)).replace('<svg ','<svg width="1080" height="560" ')); x.drawImage(a, 0, 0, W, 560); }catch(e){}
+  const fimg = locandinaImg(t); let drawn = false;
+  if(fimg){ try{ const im = await new Promise((res,rej)=>{ const i = new Image(); i.crossOrigin = 'anonymous'; i.onload=()=>res(i); i.onerror=rej; i.src = cImg(fimg,1600); });
+    const sc = Math.max(W/im.width, 560/im.height), sw = W/sc, sh = 560/sc; x.drawImage(im, (im.width-sw)/2, (im.height-sh)/2, sw, sh, 0, 0, W, 560); drawn = true; }catch(e){} }
+  if(!drawn) try{ const a = await loadSvg(art(t.tema, seedOf(t.id)).replace('<svg ','<svg width="1080" height="560" ')); x.drawImage(a, 0, 0, W, 560); }catch(e){}
   x.fillStyle = '#e2622b'; x.fillRect(0, 560, W, 12);
   x.fillStyle = '#16302f'; x.font = '600 30px sans-serif'; x.fillText('VIAGGIO DI GRUPPO'+(t.festivita?' · '+FEST[t.festivita].toUpperCase():''), 70, 640);
   x.font = '700 64px Georgia, serif'; const words = t.titolo.split(' '); let line = '', y = 720; for(const w of words){ if(x.measureText(line+w).width > 940){ x.fillText(line, 70, y); line=''; y += 74; } line += w+' '; } x.fillText(line, 70, y);
@@ -4264,11 +4268,32 @@ async function cldUpload(blob, nome, fr){
   const r = await fetch(`https://api.cloudinary.com/v1_1/${fr.cloudName}/image/upload`, {method:'POST', body:fd});
   const j = await r.json(); if(!r.ok) throw new Error((j.error&&j.error.message)||'Caricamento non riuscito'); return j;
 }
+/* archivio foto OVIGO: usato quando Cloudinary non è configurato */
+async function fotoUpload(p){
+  const h = {'Content-Type': p.blob.type || 'image/jpeg'}; if(TOKEN) h.Authorization = 'Bearer '+TOKEN;
+  const r = await fetch(API+'/foto', {method:'POST', headers:h, body:p.blob});
+  let j = null; try{ j = await r.json(); }catch(e){}
+  if(!r.ok) throw new Error((j && j.detail) || 'Caricamento non riuscito');
+  return {secure_url:(window.OVIGO_API||'')+j.url, public_id:'', width:p.w, height:p.h, bytes:j.bytes};
+}
+async function copertinaMedia(id){
+  const m = S.media[id]; const arr = mediaOf(m.tourId, m.where); if(!arr.length || arr[0].id===id) return;
+  await save('media', Object.assign({}, m, {createdAt:new Date(new Date(arr[0].createdAt).getTime()-1000).toISOString()}));
+  toast('Copertina della card aggiornata'); renderAll();
+}
+function locandinaImg(t){ return t.fotoLocandina || coverOf(t); }
+function locandinaPicker(t){
+  const ph = mediaOf(t.id, 'tour'), cur = t.fotoLocandina || '';
+  return `<div class="room" data-testid="locandina-picker"><b>Immagine della locandina</b><p class="tiny muted" style="margin:4px 0 8px">Scegli quale foto usare sulla locandina da stampare e sull'immagine per WhatsApp e social.</p>
+  <div class="row" style="gap:8px;flex-wrap:wrap"><span class="chip ${!cur?'on':''}" data-testid="locandina-come-copertina" onclick="dset('fotoLocandina','');renderAll()">Come la copertina</span>
+  ${ph.map((m,k)=>`<img src="${cImg(m.img,300)}" data-testid="locandina-foto-${k}" title="Usa per la locandina" onclick="dset('fotoLocandina',${JSON.stringify(m.img).replace(/"/g,'&quot;')});renderAll()" style="width:96px;height:68px;object-fit:cover;border-radius:8px;cursor:pointer;${cur===m.img?'outline:3px solid var(--coral)':''}" alt="">`).join('')}</div>
+  ${ph.length?'':'<p class="tiny muted" style="margin-top:6px">Carica prima una foto nella galleria qui sopra.</p>'}<p class="tiny muted" style="margin-top:6px">Salva la bozza per applicare la scelta.</p></div>`;
+}
 /* carica nel catalogo (ed eventualmente aggiunge al viaggio); salta i doppioni */
 async function caricaFoto(files, tag, dest){
   files = [...(files||[])].slice(0, 20); if(!files.length) return [];
-  let fr; try{ fr = await api('POST','/cloudinary/firma'); }
-  catch(e){ if(e.status===503){ toast('Cloudinary non è ancora configurato: chiedi all\'amministratore di inserire le chiavi'); return []; } toast(e.message); return []; }
+  let fr = null; try{ fr = await api('POST','/cloudinary/firma'); }
+  catch(e){ if(e.status!==503){ toast(e.message); return []; } }
   const out = []; let n = 0, riusate = 0;
   for(const f of files){
     if(!/^image\//.test(f.type)){ toast(f.name+': non è un\'immagine'); continue; }
@@ -4278,8 +4303,9 @@ async function caricaFoto(files, tag, dest){
       let c = hash && catalogoMio().find(x=>x.hash===hash);
       if(c){ riusate++; }
       else {
-        const p = await prepImage(f), j = await cldUpload(p.blob, f.name, fr);
-        c = await save('catalogo', {id:uid('ct'), orgId:catOwner(), url:j.secure_url, publicId:j.public_id, w:j.width, h:j.height, kb:Math.round(j.bytes/1024), originaleKb:Math.round(f.size/1024), hash, nome:f.name.replace(/\.[^.]+$/,''), tag:tag||'', createdAt:new Date().toISOString()});
+        const p = await prepImage(f);
+        const j = fr ? await cldUpload(p.blob, f.name, fr) : await fotoUpload(p);
+        c = await save('catalogo', {id:uid('ct'), orgId:catOwner(), url:j.secure_url, publicId:j.public_id||'', w:j.width, h:j.height, kb:Math.round(j.bytes/1024), originaleKb:Math.round(f.size/1024), hash, nome:f.name.replace(/\.[^.]+$/,''), tag:tag||'', createdAt:new Date().toISOString()});
       }
       if(dest) await aggiungiDaCatalogo(dest.tid, dest.where, c.id, true);
       out.push(c);
@@ -4298,16 +4324,17 @@ async function uploadMedia(tid, where, input){
   const t = S.tours[tid]||UI.draft||{};
   await caricaFoto(input.files, t.destinazione || t.titolo || '', {tid, where});
   input.value = '';
+  renderAll();
 }
 async function spostaMedia(id, dir){
   const m = S.media[id]; const arr = mediaOf(m.tourId, m.where); const i = arr.findIndex(x=>x.id===id), j = i+dir; if(j<0||j>=arr.length) return;
-  const a = arr[i], b = arr[j]; const ta = a.createdAt; await save('media', Object.assign({}, a, {createdAt:b.createdAt})); await save('media', Object.assign({}, b, {createdAt:ta}));
+  const a = arr[i], b = arr[j]; const ta = a.createdAt; await save('media', Object.assign({}, a, {createdAt:b.createdAt})); await save('media', Object.assign({}, b, {createdAt:ta})); renderAll();
 }
 function mediaEditor(t){
-  if(!S.tours[t.id]) return '<p class="small muted">Salva la bozza per aggiungere le foto.</p>';
-  const box = (where, label) => { const ph = mediaOf(t.id, where); return `<div class="room"><b>${label}</b><div class="row" style="gap:8px;margin:8px 0;flex-wrap:wrap">${ph.map((m,k)=>`<span style="position:relative;display:inline-block"><img src="${cImg(m.img,300)}" style="width:120px;height:84px;object-fit:cover;border-radius:8px;${k===0&&where==='tour'?'outline:3px solid var(--coral)':''}" alt="">${k===0&&where==='tour'?'<span class="badge coral" style="position:absolute;left:4px;bottom:4px">Copertina</span>':''}<span style="position:absolute;top:2px;right:2px;display:flex;gap:2px">${k>0?`<button class="btn sm" style="padding:0 6px" title="Sposta prima" onclick="spostaMedia('${m.id}',-1)">◀</button>`:''}<button class="btn sm" style="padding:0 6px" title="Togli dal viaggio (resta nel catalogo)" onclick="remove('media','${m.id}')">×</button></span></span>`).join('')||'<span class="small muted">Nessuna foto</span>'}</div>
-    <div class="row" style="gap:6px"><label class="btn sm pri">⬆️ Carica dal PC<input type="file" accept="image/*" multiple style="display:none" onchange="uploadMedia('${t.id}','${where}',this)"></label><button class="btn sm" onclick="openCatalogo('${t.id}','${where}')">📚 Scegli dal catalogo</button></div></div>`; };
-  return `<p class="small muted">Le foto vanno nel catalogo della tua agenzia: per un viaggio simile le riprendi da lì senza ricaricarle. Vengono alleggerite in automatico mantenendo la qualità.</p>` + box('tour','Galleria del viaggio (la prima è la copertina della card)') + (t.hotel||[]).map((h,i)=>box('h'+i, 'Foto di '+(h.nome||'struttura '+(i+1)))).join('');
+  if(!S.tours[t.id]) return `<div class="notice" style="max-width:560px"><p style="margin:0 0 10px">Per aggiungere le foto il viaggio va salvato almeno una volta come bozza.</p><button class="btn pri" data-testid="save-draft-for-photos-btn" onclick="saveTour('bozza').then(()=>renderAll())">Salva bozza e aggiungi foto</button></div>`;
+  const box = (where, label) => { const ph = mediaOf(t.id, where); return `<div class="room"><b>${label}</b><div class="row" style="gap:8px;margin:8px 0;flex-wrap:wrap">${ph.map((m,k)=>`<span style="position:relative;display:inline-block"><img src="${cImg(m.img,300)}" style="width:120px;height:84px;object-fit:cover;border-radius:8px;${k===0&&where==='tour'?'outline:3px solid var(--coral)':''}" alt="">${k===0&&where==='tour'?'<span class="badge coral" style="position:absolute;left:4px;bottom:4px">Copertina</span>':''}<span style="position:absolute;top:2px;right:2px;display:flex;gap:2px">${k>0&&where==='tour'?`<button class="btn sm" style="padding:0 6px" data-testid="media-cover-btn-${k}" title="Usa come copertina della card" onclick="copertinaMedia('${m.id}')">★</button>`:''}${k>0?`<button class="btn sm" style="padding:0 6px" title="Sposta prima" onclick="spostaMedia('${m.id}',-1)">◀</button>`:''}<button class="btn sm" style="padding:0 6px" title="Togli dal viaggio (resta nel catalogo)" onclick="remove('media','${m.id}')">×</button></span></span>`).join('')||'<span class="small muted">Nessuna foto</span>'}</div>
+    <div class="row" style="gap:6px"><label class="btn sm pri" data-testid="media-upload-${where}">⬆️ Carica foto<input type="file" accept="image/*" multiple style="display:none" onchange="uploadMedia('${t.id}','${where}',this)"></label><button class="btn sm" onclick="openCatalogo('${t.id}','${where}')">📚 Scegli dal catalogo</button></div></div>`; };
+  return `<p class="small muted">Le foto vanno nel catalogo della tua agenzia: per un viaggio simile le riprendi da lì senza ricaricarle. Vengono alleggerite in automatico mantenendo la qualità.</p>` + box('tour','Galleria del viaggio (la prima è la copertina della card · ★ per sceglierla)') + locandinaPicker(t) + (t.hotel||[]).map((h,i)=>box('h'+i, 'Foto di '+(h.nome||'struttura '+(i+1)))).join('');
 }
 function catGrid(list, onPick, picked){
   return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">${list.map(c=>`<div class="card" style="overflow:hidden;cursor:${onPick?'pointer':'default'};position:relative" ${onPick?`onclick="${onPick(c)}"`:''}><img src="${cImg(c.url,320)}" loading="lazy" alt="" style="width:100%;height:100px;object-fit:cover;display:block">${picked&&picked(c)?'<span class="badge green" style="position:absolute;top:6px;left:6px">✓ nel viaggio</span>':''}${c.orgId?'':'<span class="badge" style="position:absolute;top:6px;right:6px">OVIGO</span>'}<div class="tiny" style="padding:6px 8px"><b>${esc(c.tag||c.nome||'')}</b>${c.tag&&c.nome?`<div class="muted">${esc(c.nome)}</div>`:''}</div></div>`).join('')}</div>`;

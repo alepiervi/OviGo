@@ -1080,6 +1080,9 @@ async def remove_doc(c: str, id_: str, request: Request):
             raise HTTPException(400, "Foto usata in uno o più viaggi: toglila prima dai viaggi")
         if d.get("publicId"):
             fire(cloudinary_destroy(d["publicId"]))
+        m = re.match(r"^/api/foto/([\w-]+)$", d.get("url") or "")
+        if m:
+            await db.foto_store.update_one({"_id": m.group(1)}, {"$set": {"is_deleted": True}})
     await delete_doc(c, id_)
     if c == "users":
         await db.auth.delete_one({"_id": id_})
@@ -1494,6 +1497,86 @@ async def get_file(fid: str, request: Request):
         deny()
     nome = re.sub(r'[^\w.\- ]', '_', f.get("nome", "documento"))
     return Response(content=base64.b64decode(f["data"]), media_type=f["mime"], headers={"Content-Disposition": f'inline; filename="{nome}"', "Cache-Control": "private, no-store"})
+
+
+# ------------------------------------------------------------------ foto su archivio Emergent (se Cloudinary non è configurato)
+STORAGE_URL = ((os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com").rstrip("/") + "/objstore/api/v1/storage"
+_storage_key = None
+FOTO_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}
+
+
+async def storage_key(force: bool = False) -> str:
+    global _storage_key
+    if _storage_key and not force:
+        return _storage_key
+    key = os.environ.get("EMERGENT_LLM_KEY")
+    if not key:
+        raise HTTPException(503, "Archivio foto non configurato")
+    async with httpx.AsyncClient(timeout=30) as cl:
+        r = await cl.post(f"{STORAGE_URL}/init", json={"emergent_key": key})
+        r.raise_for_status()
+        _storage_key = r.json()["storage_key"]
+    return _storage_key
+
+
+async def storage_req(method: str, path: str, headers: dict = None, **kw) -> httpx.Response:
+    async def do(k):
+        async with httpx.AsyncClient(timeout=120) as cl:
+            return await cl.request(method, f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": k, **(headers or {})}, **kw)
+    r = await do(await storage_key())
+    if r.status_code == 404:  # chiave scaduta: se ne crea una nuova e si riprova una volta
+        r = await do(await storage_key(force=True))
+    return r
+
+
+@app.post("/api/foto")
+async def foto_upload(request: Request):
+    u = await need_user(request)
+    if u.get("ruolo") not in ("organizzatore", "admin"):
+        deny()
+    mime = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if mime not in FOTO_TYPES:
+        raise HTTPException(400, "Sono accettate solo immagini JPG, PNG, WEBP o GIF")
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "Immagine vuota")
+    if len(data) > 10_000_000:
+        raise HTTPException(413, "Immagine troppo grande (massimo 10 MB)")
+    fid = new_id("img")
+    owner = u.get("orgId") if u.get("ruolo") == "organizzatore" and u.get("orgId") else "ovigo"
+    path = f"ovigo/foto/{owner}/{fid}.{FOTO_TYPES[mime]}"
+    try:
+        r = await storage_req("PUT", path, content=data, headers={"Content-Type": mime})
+        r.raise_for_status()
+        path = r.json().get("path", path)
+    except HTTPException:
+        raise
+    except Exception as e:
+        log.warning("upload foto: %s", e)
+        raise HTTPException(502, "Caricamento della foto non riuscito, riprova")
+    await db.foto_store.insert_one({"_id": fid, "path": path, "mime": mime, "size": len(data), "orgId": owner, "by": u["id"],
+                                    "is_deleted": False, "createdAt": iso_now()})
+    return {"id": fid, "url": f"/api/foto/{fid}", "bytes": len(data)}
+
+
+_FOTO_CACHE: dict = {}
+
+
+@app.get("/api/foto/{fid}")
+async def foto_get(fid: str):
+    f = await db.foto_store.find_one({"_id": fid, "is_deleted": False})
+    if not f:
+        raise HTTPException(404, "Foto non trovata")
+    data = _FOTO_CACHE.get(fid)
+    if data is None:
+        r = await storage_req("GET", f["path"])
+        if r.status_code != 200:
+            raise HTTPException(404, "Foto non trovata")
+        data = r.content
+        if len(_FOTO_CACHE) > 200:
+            _FOTO_CACHE.clear()
+        _FOTO_CACHE[fid] = data
+    return Response(content=data, media_type=f["mime"], headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 # ------------------------------------------------------------------ foto su Cloudinary
