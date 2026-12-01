@@ -1,0 +1,36 @@
+{
+  "summary": "Frontend-only test of the 'Gita di un giorno' child price and medical certificate fixes in the CRM editor, run as the agency user stefania@viaggidelsole.demo, then the public tour page and the booking modal as a guest and as giulia. Both reported root causes are fixed. The 'Quote e margini' tab works again for Gita di un giorno (and for Pullman+hotel: Quote pubblicate + Amministrazione). quota-persona-editor recalculates live and focus is kept: netto 40 + ricarico 15 -> adult EUR 46, sconto 50 -> child EUR 23, fixed price 15 -> EUR 15. The child row (quota-bambino-row) and the age label follow etaMaxBambini. The Pullman e raccolta tab shows the hint. Saving and publishing persists etaMaxBambini, scontoBambino and quotaBambino. The public price table shows 'Bambino sotto 12 anni EUR 23'. The booking modal with an adult (41) and a child (6) gives EUR 46 + EUR 23 = EUR 69. The certificate is added for Cammino and removed when switching to Gita di un giorno, Pullman+hotel or Evento. The doc chips show custom documents and toggle them off. doc-add-btn and the Enter key add custom documents. Documents the user added are kept when the type changes. Choosing Gita di un giorno sets the end date equal to the start date. Regression on t_trentino (Pullman+hotel): the hotel rooms tab, the quote tab and 'Salva e aggiorna' all work. shareQuoteBox, bookingExtras and bookingCard render 'Ognuno paga la sua quota' only on an in-memory fake booking; no real booking has quote[], so this was not seen on a real record. One remaining bug: changing the start date after choosing Gita di un giorno does not move the end date.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Tour editor > Generale (Gita di un giorno)", "issue": "dataFine is synced only inside applicaTipo, when the type changes. Changing 'Data di partenza' afterwards leaves 'Data di rientro' at the old value. Reproduced: type Gita, then start date 2027-03-15 -> end stays 2027-01-10, the summary says '-63 giorni' and publishing is blocked with 'date valide'. Organizers normally pick the type first and the date second, so this will be hit often.", "selector": "input[type=date] (first two in Generale)", "priority": "HIGH"},
+      {"component": "Tour editor > Generale > Trattamento select", "issue": "For pullman/evento, applicaTipo sets trattamento='Nessuno', and for cammino/camper 'Secondo programma'. Neither value is in TRATT, so the select shows 'Prima colazione' while the stored value is 'Nessuno' (the public page shows 'Nessuno'). If the user touches the select, the value is overwritten.", "selector": "select (Trattamento)", "priority": "MEDIUM"},
+      {"component": "Booking modal step 3 (payExtraButtons)", "issue": "The 'Paga solo la tua quota (EUR 35 circa): gli altri ricevono un link' and 'Salvadanaio: 2 rate mensili da EUR 34' buttons in the g2 grid overlap: the text runs into the other button. Seen with 2 participants.", "selector": ".grid.g2 .btn.ghost", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Day trip (editor summary, public page, booking modal)", "issues": ["'1 giorni' should be '1 giorno'", "Date range shows '10–10 gennaio 2027'; a single day should show one date", "'Data di rientro' is still shown and editable for a day trip"]},
+      {"screen": "New Gita di un giorno defaults", "issues": ["blankTour sets scontoBambino:30, so every new day trip starts with a 30% child discount and a child row the organizer never set. Consider 0 for tours without rooms, or say clearly that it is a default."]},
+      {"screen": "Public Quotazioni tab with prezzoMode='totale'", "issues": ["For tours without rooms the 'totale' branch shows only the Adulto row; the child price is missing"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "In the dset override (or in dset for path 'dataInizio'), when UI.draft.tipo==='pullman', set dataFine = dataInizio. Optionally hide or disable 'Data di rientro' for day trips.",
+    "Add 'Nessuno' and 'Secondo programma' to TRATT, or build the select options from the type, so the select matches the stored value.",
+    "Fix the overlapping text in payExtraButtons: allow white-space:normal on these buttons or stack them on one column.",
+    "Grammar: '1 giorno' (singular); show a single date for one-day tours.",
+    "Consider scontoBambino default 0 for tours without rooms; add the child row to the public 'totale' price mode for tours without rooms."
+  ],
+  "critical_code_review_comments": [
+    "index.html is ~4500 lines and has duplicate definitions: personPrice (409 and 2318), roomPP, bookingTotal, save/remove (298/3768), confirmBooking (900/3916). The later definitions silently override the earlier ones, the same pattern that caused the quoteBox bug. Remove the dead early copies.",
+    "In personPrice, for tours without rooms, a fixed quotaBambino returns early without serviziPP. With a discount, the discount applies to quota+bus but mandatory services are added at full price. This is probably intended but not obvious to the organizer.",
+    "quoteBox labels the child row 'Bambino fino a N-1 anni' and the public page says 'Bambino sotto N anni'. Both are correct but should use the same wording."
+  ],
+  "updated_files": ["/app/test_reports/iteration_4.json"],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "~90% (all requested fixes pass; 1 high and 2 medium new issues)"},
+  "seed_data_creation": "Created TEST_Gita bambini Verona (id tmx4zg71fmf3p) and published it, then deleted it with remove('tours', id); after reload there are no TEST_ tours left. No booking was confirmed. The seed tour t_trentino was saved once with no edits during the regression test, so only its aggiornatoIl timestamp changed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login: openAuth('login'), fill #lg_mail/#lg_pw, then doLogin(). Editor: newTour(); the type select is page.locator('select').first; switch tabs with UI.etab='quote'|'trasporto'|'info'|'hotel';renderAll(). Inputs of quota-persona-editor in order: netto, markup, etaMaxBambini, scontoBambino, quotaBambino. Booking test: log in as giulia, go('tour',id), click 'Prenota · unisciti al gruppo', fill #occ_e_0_0, add a participant (button or bkAddRoom('posto')), fill #occ_n_0_1/#occ_e_0_1, then bookingStep(2), autoSeats(), bookingStep(3), and do NOT confirm. Delete test tours with remove('tours',id) as the agency. Retest: dataFine sync when the start date changes for Gita, the Trattamento select, the overlapping payExtraButtons."
+}

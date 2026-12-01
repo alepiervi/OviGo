@@ -328,7 +328,8 @@ const MESI = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','
 const GG = ['dom','lun','mar','mer','gio','ven','sab'];
 function d(s){ const x = new Date(s+'T00:00:00'); return isNaN(x) ? null : x; }
 function fdate(s, opt){ const x = d(s); if(!x) return '—'; return (opt==='short' ? '' : GG[x.getDay()]+' ') + x.getDate()+' '+MESI[x.getMonth()].slice(0,3) + (opt==='y'||opt==='short' ? ' '+x.getFullYear() : ''); }
-function frange(a,b){ const x=d(a), y=d(b); if(!x||!y) return '—'; if(x.getMonth()===y.getMonth()) return x.getDate()+'–'+y.getDate()+' '+MESI[x.getMonth()]+' '+y.getFullYear(); return x.getDate()+' '+MESI[x.getMonth()].slice(0,3)+' – '+y.getDate()+' '+MESI[y.getMonth()].slice(0,3)+' '+y.getFullYear(); }
+function frange(a,b){ const x=d(a), y=d(b); if(!x||!y) return '—'; if(a===b || x.getTime()===y.getTime()) return x.getDate()+' '+MESI[x.getMonth()]+' '+x.getFullYear(); if(x.getMonth()===y.getMonth()) return x.getDate()+'–'+y.getDate()+' '+MESI[x.getMonth()]+' '+y.getFullYear(); return x.getDate()+' '+MESI[x.getMonth()].slice(0,3)+' – '+y.getDate()+' '+MESI[y.getMonth()].slice(0,3)+' '+y.getFullYear(); }
+function durataG(t){ const n = nights(t.dataInizio,t.dataFine)+1; return n===1 ? '1 giorno' : n+' giorni'; }
 function nights(a,b){ const x=d(a), y=d(b); return x&&y ? Math.round((y-x)/864e5) : 0; }
 function eur(n){ n = Math.round((+n||0)*100)/100; return '€ '+n.toLocaleString('it-IT',{minimumFractionDigits: n%1?2:0, maximumFractionDigits:2}); }
 function ago(iso){ const m = Math.round((Date.now()-new Date(iso))/6e4); if(m<1) return 'ora'; if(m<60) return m+' min fa'; const h=Math.round(m/60); if(h<24) return h+' h fa'; return Math.round(h/24)+' g fa'; }
@@ -368,7 +369,7 @@ function roomName(t,k){ return (cfg(t).room||'Camera')+' '+CAMERE[k].l.toLowerCa
 const CATEGORIE = { arte:'Arte e cultura', gusto:'Enogastronomia', natura:'Natura e trekking', mare:'Mare e isole', neve:'Neve', spirito:'Pellegrinaggi e spiritualità', benessere:'Benessere e terme', foto:'Fotografia', eventi:'Eventi e concerti', sport:'Sport e avventura', mercatini:'Mercatini e feste' };
 const PUBBLICO = { over60:'Over 60', single:'Chi parte da solo', giovani:'Giovani 18-35', famiglie:'Famiglie e più generazioni', donne:'Solo donne', lgbt:'LGBTQ+ friendly', accessibile:'Accessibile', scuole:'Scuole', aziende:'Aziende', associazioni:'Associazioni e circoli' };
 const GRUPPO_TIPI = { scuola:'Scuola', azienda:'Azienda', parrocchia:'Parrocchia', associazione:'Associazione / circolo / CRAL', amici:'Amici e famiglia', matrimonio:'Matrimonio / evento', sport:'Squadra sportiva' };
-const TRATT = ['Prima colazione','Mezza pensione','Pensione completa','All inclusive','Come da programma'];
+const TRATT = ['Prima colazione','Mezza pensione','Pensione completa','All inclusive','Come da programma','Secondo programma','Nessuno'];
 const CAMERE = { singola:{l:'Singola',p:1}, doppia:{l:'Doppia',p:2}, tripla:{l:'Tripla',p:3}, quadrupla:{l:'Quadrupla',p:4} };
 const THEMES = ['mare','montagna','citta','neve','campagna','autunno'];
 
@@ -613,7 +614,7 @@ function tourCard(t){
       <button class="heart" title="Lista dei desideri" onclick="event.stopPropagation();openWish('${t.id}')">${wished?'♥':'♡'}</button>
     </div>
     <div class="body">
-      <div class="small muted">${frange(t.dataInizio,t.dataFine)} · ${nights(t.dataInizio,t.dataFine)+1} giorni</div>
+      <div class="small muted">${frange(t.dataInizio,t.dataFine)} · ${durataG(t)}</div>
       <div class="title">${esc(t.titolo)}</div>
       ${t.guida&&t.guida.tipo&&t.guida.tipo!=='agenzia'&&t.guida.nome?`<div class="small" style="color:var(--coral)"><b>${t.guida.tipo==='creator'?'📱':'🎓'} Con ${esc(t.guida.nome)}</b></div>`:''}
       <div class="small muted">${cfg(t).i} ${TIPI[t.tipo]||''} · ${esc(org.nome||'')} ${r?`<span class="stars">★</span> ${r.v.toFixed(1)}`:''}</div>
@@ -751,7 +752,7 @@ function viewTour(id){
         ${galleryHero(t)}
         <div class="row" style="margin-top:14px">${t.festivita?`<span class="badge coral">${FEST[t.festivita]}</span>`:''}<span class="badge">${TIPI[t.tipo]}</span><span class="badge gray">Tour ${STAG[stagione(t.dataInizio)].toLowerCase()}</span>${(t.tags||[]).includes('famiglie')?'<span class="badge green">Adatto alle famiglie</span>':''}${(t.pubblico||[]).map(p=>`<span class="badge green">${PUBBLICO[p]}</span>`).join('')}${(t.categorie||[]).map(c=>`<span class="badge gray">${CATEGORIE[c]}</span>`).join('')}</div>
         <h1 style="margin-top:8px">${esc(t.titolo)}</h1>
-        <div class="muted">${frange(t.dataInizio,t.dataFine)} · ${nights(t.dataInizio,t.dataFine)+1} giorni · organizzato da <a style="cursor:pointer" onclick="go('org','${t.orgId}')"><b>${esc(org.nome||'')}</b></a> ${org.verificato?'<span class="badge green">✓ verificato</span>':''} ${r?`<span class="stars">★</span> ${r.v.toFixed(1)} (${r.n})`:''}</div>
+        <div class="muted">${frange(t.dataInizio,t.dataFine)} · ${durataG(t)} · organizzato da <a style="cursor:pointer" onclick="go('org','${t.orgId}')"><b>${esc(org.nome||'')}</b></a> ${org.verificato?'<span class="badge green">✓ verificato</span>':''} ${r?`<span class="stars">★</span> ${r.v.toFixed(1)} (${r.n})`:''}</div>
         ${privBanner(t)}${avvisiBanner(t)}${guidaBox(t)}
         <div class="tabs">${tabs.map(([k,l])=>`<a class="${tab===k?'on':''}" onclick="UI.tab='${k}';renderAll()">${l}</a>`).join('')}</div>
         ${body}
@@ -1400,7 +1401,7 @@ function tourEditor(){
   let body = '';
   if(et==='generale'){
     body = `<div class="grid g2">${inp('titolo','Nome del gruppo (titolo) *',{ph:'Es. Mercatini di Natale in Trentino'})}${inp('tipo','Tipologia di viaggio',{sel:Object.entries(TIPI),rerender:1})}</div>
-    <div class="grid g4">${inp('dataInizio','Data di partenza',{type:'date'})}${inp('dataFine','Data di rientro',{type:'date'})}${inp('area','Area',{sel:[['italia','Italia'],['estero','Estero']]})}${inp('festivita','Ponte / festività',{sel:[['','Nessuna'],...Object.entries(FEST)]})}</div>
+    <div class="grid g4">${inp('dataInizio',t.tipo==='pullman'?'Data della gita':'Data di partenza',{type:'date'})}${t.tipo==='pullman'?'<div class="field"><label>Durata</label><div class="small muted" style="padding-top:10px">Un giorno (rientro in serata)</div></div>':inp('dataFine','Data di rientro',{type:'date'})}${inp('area','Area',{sel:[['italia','Italia'],['estero','Estero']]})}${inp('festivita','Ponte / festività',{sel:[['','Nessuna'],...Object.entries(FEST)]})}</div>
     <div class="grid g4">${inp('tema','Immagine / tema',{sel:THEMES.map(x=>[x,x])})}${inp('trattamento','Trattamento',{sel:TRATT.map(x=>[x,x])})}${inp('minPartecipanti','Minimo partecipanti per confermare',{type:'number'})}${inp('mostraIscritti','Nella card mostra',{sel:[['','Come impostato da OVIGO'],['entrambi','Persone mancanti e posti liberi'],['mancano','Solo persone mancanti alla conferma'],['posti','Solo posti disponibili'],['nessuno','Nessuno dei due']]})}${inp('dataConferma','Data limite di conferma',{type:'date'})}</div>
     ${inp('descrizione','Descrizione generale del tour',{area:1})}
     <label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="checkbox" style="width:auto" ${(t.tags||[]).includes('famiglie')?'checked':''} onchange="toggleTag('famiglie',this.checked)"> Adatto alle famiglie (compare nei filtri)</label>${editorExtra(t)}`;
@@ -1470,7 +1471,7 @@ function quoteBox(t){
 }
 function summaryBox(t, err){
   const c = costiNetti(t);
-  return `<b>Riepilogo</b><div class="small" style="margin-top:8px">${TIPI[t.tipo]} · ${nights(t.dataInizio,t.dataFine)+1} giorni<br>Posti paganti: <b>${capacity(t)}</b> · minimo ${t.minPartecipanti||0}<br>Quota da: <b>${eur(fromPrice(t))}</b><br>Costi netti: ${eur(c.tot)}</div>
+  return `<b>Riepilogo</b><div class="small" style="margin-top:8px">${TIPI[t.tipo]} · ${durataG(t)}<br>Posti paganti: <b>${capacity(t)}</b> · minimo ${t.minPartecipanti||0}<br>Quota da: <b>${eur(fromPrice(t))}</b><br>Costi netti: ${eur(c.tot)}</div>
   ${err.length?`<div class="notice small" style="margin-top:10px"><b>Per pubblicare manca:</b><br>${err.map(e=>'· '+e).join('<br>')}</div>`:'<div class="notice green small" style="margin-top:10px">Pronto per la pubblicazione</div>'}`;
 }
 function tourErrors(t){
@@ -3164,7 +3165,7 @@ function openLocandina(tid){
   const t = S.tours[tid], org = S.orgs[t.orgId]||{}, link = location.href.split('#')[0]+'#tour-'+t.id;
   const html = `<div class="flyer" id="flyer"><div class="fl-img">${art(t.tema, seedOf(t.id))}</div><div class="fl-body">
     <div class="fl-k">${t.privato?'Viaggio di gruppo · '+esc(t.gruppoNome||''):'Viaggio di gruppo'}${t.festivita?' · '+esc(FEST[t.festivita]):''}</div>
-    <h1>${esc(t.titolo)}</h1><div class="fl-d">${frange(t.dataInizio,t.dataFine)} · ${nights(t.dataInizio,t.dataFine)+1} giorni</div>
+    <h1>${esc(t.titolo)}</h1><div class="fl-d">${frange(t.dataInizio,t.dataFine)} · ${durataG(t)}</div>
     <ul>${(t.programma||[]).slice(0,5).map((g,i)=>`<li><b>${i+1}° giorno</b> ${esc(g.titolo||'')}</li>`).join('')}</ul>
     <div class="fl-row"><div><div class="fl-p">da ${eur(fromPrice(t))}</div><div class="small">a persona${hasRooms(t)?' in camera doppia':''}${hasBus(t)?' · pullman incluso':''}</div>${hasBus(t)&&(t.punti||[]).length?`<div class="small" style="margin-top:6px">Partenze da ${(t.punti||[]).map(p=>esc((p.luogo||'').split(',')[0])).join(', ')}</div>`:''}<div class="small" style="margin-top:8px"><b>Posto bloccato a 0 €</b> fino alla conferma del gruppo${t.privato?` · codice <b>${esc(t.codice)}</b>`:''}</div></div><div class="fl-qr">${qrSvg(link, 150)}<div class="tiny">Inquadra e prenota</div></div></div>
     <div class="fl-org">Organizzato da <b>${esc(org.nome||'')}</b> ${org.telefono||org.cellulare?' · '+esc(org.telefono||org.cellulare):''} · OVIGO</div></div></div>`;
@@ -3661,7 +3662,7 @@ function applicaTipo(t, forza){
 const _blankTour = blankTour;
 blankTour = function(){ const t = _blankTour(); t.mezzo._bus = true; t.mezzo._auto = true; applicaTipo(t, true); return t; };
 const _dset = dset;
-dset = function(path, v, kind){ const prima = UI.draft && UI.draft.tipo; _dset(path, v, kind); if(/^mezzo\./.test(path) && UI.draft.mezzo) delete UI.draft.mezzo._auto; if(path==='tipo' && UI.draft && prima!==UI.draft.tipo){ const nuovo = !S.tours[UI.draft.id] || UI.draft.stato==='bozza'; applicaTipo(UI.draft, false); if(nuovo && vuoto(UI.draft.servizi)) UI.draft.servizi = clone(ted(UI.draft).servizi||[]); toast('Editor adattato a: '+TIPI[UI.draft.tipo]); } };
+dset = function(path, v, kind){ const prima = UI.draft && UI.draft.tipo; _dset(path, v, kind); if(/^mezzo\./.test(path) && UI.draft.mezzo) delete UI.draft.mezzo._auto; if(path==='dataInizio' && UI.draft && UI.draft.tipo==='pullman'){ UI.draft.dataFine = UI.draft.dataInizio; updateSummary(); } if(path==='tipo' && UI.draft && prima!==UI.draft.tipo){ const nuovo = !S.tours[UI.draft.id] || UI.draft.stato==='bozza'; applicaTipo(UI.draft, false); if(nuovo && vuoto(UI.draft.servizi)) UI.draft.servizi = clone(ted(UI.draft).servizi||[]); toast('Editor adattato a: '+TIPI[UI.draft.tipo]); } };
 
 /* ---- trasporto: cosa chiedere per ogni tipologia ---- */
 function trasportoEditor(t){
