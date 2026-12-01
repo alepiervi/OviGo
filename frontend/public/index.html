@@ -3181,7 +3181,7 @@ async function flyerImage(tid){
   x.fillStyle = '#e2622b'; x.fillRect(0, 560, W, 12);
   x.fillStyle = '#16302f'; x.font = '600 30px sans-serif'; x.fillText('VIAGGIO DI GRUPPO'+(t.festivita?' · '+FEST[t.festivita].toUpperCase():''), 70, 640);
   x.font = '700 64px Georgia, serif'; const words = t.titolo.split(' '); let line = '', y = 720; for(const w of words){ if(x.measureText(line+w).width > 940){ x.fillText(line, 70, y); line=''; y += 74; } line += w+' '; } x.fillText(line, 70, y);
-  x.font = '500 36px sans-serif'; x.fillStyle = '#4a5e5c'; x.fillText(frange(t.dataInizio,t.dataFine)+' · '+(nights(t.dataInizio,t.dataFine)+1)+' giorni', 70, y+66);
+  x.font = '500 36px sans-serif'; x.fillStyle = '#4a5e5c'; x.fillText(frange(t.dataInizio,t.dataFine)+' · '+durataG(t), 70, y+66);
   x.fillStyle = '#0f4c5c'; x.font = '700 92px Georgia, serif'; x.fillText('da '+eur(fromPrice(t)), 70, y+190);
   x.fillStyle = '#16302f'; x.font = '500 32px sans-serif'; x.fillText('a persona · posto bloccato a 0 € fino alla conferma', 70, y+240);
   if(t.privato) x.fillText('Codice gruppo: '+t.codice, 70, y+290);

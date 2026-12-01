@@ -1,0 +1,31 @@
+{
+  "summary": "Frontend-only retest of the iteration 4 follow-ups, run as the agency stefania@viaggidelsole.demo and the client giulia.rossi@demo.it. All 5 requested items pass. (1) Gita di un giorno, Generale tab: the labels are 'Data della gita' and 'Durata: Un giorno (rientro in serata)', with only one date input. Changing the date after picking the type keeps dataFine equal to dataInizio (2027-03-15, then 2027-04-20). The summary says 'Gita di un giorno · 1 giorno'. tourErrors() no longer lists 'date valide' and the summary shows 'Pronto per la pubblicazione'. (2) The Trattamento select shows Nessuno for Gita and Evento, Secondo programma for Cammino and Camper, and Mezza pensione for t_trentino; the shown value matches the stored value. (3) The public tour page and the Locandina show '15 marzo 2027 · 1 giorno'. Multi-day tours are unchanged ('6–8 dicembre 2026 · 3 giorni', '29 dic – 2 gen 2027 · 5 giorni'), and the tourCard text is correct. (4) Booking step 3 on t_trentino with 2 participants: the 'Paga solo la tua quota' and 'Salvadanaio' buttons wrap and do not overlap (side by side at 1920px, stacked at 390px). (5) quota-persona-editor: netto 40 + ricarico 15 gives EUR 46, sconto 50 gives EUR 23. The Pullman+hotel editor (t_trentino) renders the programma, hotel, trasporto, quote, info and generale tabs with no page errors. Two leftovers were found: the downloadable flyer IMAGE (canvas) still writes '1 giorni', and the '3 rate' button overflows at 390px.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "flyerImage() canvas (Locandina > 'Scarica immagine per WhatsApp e social')", "issue": "Line ~3184 builds the text by hand: (nights+1)+' giorni'. A day trip image therefore reads '15 marzo 2027 · 1 giorni'. Use durataG(t). The HTML locandina (.fl-d) is already correct. Found by code review; the canvas was not checked visually.", "selector": "index.html flyerImage", "priority": "LOW"},
+      {"component": "Booking modal step 3, '💳 Oppure paga in 3 rate senza interessi · prima rata € 176 oggi'", "issue": "At 390px this button (.btn.ghost.block, parent .box, not in a .grid) keeps white-space:nowrap. The text overflows (scrollWidth 387 > clientWidth 344) and is cut off on both sides. The new .grid>.btn rule does not reach it.", "selector": "button[onclick=\"confirmBooking('rate')\"]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Tour editor price suggestion (line ~1908)", "issues": ["'Per ${days} giorni' will read 'Per 1 giorni' for a day trip"]},
+      {"screen": "Booking step 3 at 390px", "issues": ["The voucher input placeholder 'Codice buono o promotore (es. AM…' is cut off"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "In flyerImage use durataG(t) instead of (nights+1)+' giorni'",
+    "Let the 3-rate button wrap on mobile: white-space:normal;height:auto on .btn.block, or a mobile media rule",
+    "Optional: use singular/plural in the price suggestion text ('Per 1 giorno')"
+  ],
+  "critical_code_review_comments": [
+    "Duplicate function definitions with later overrides (personPrice, save/remove, confirmBooking, blankTour/dset wrappers) remain in the ~4500-line index.html; this is fragile, see iteration 4.",
+    "Day-count wording is still built by hand in several places (flyerImage, price suggestion). Use durataG everywhere."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100% of requested items (5/5); 2 new low-priority leftovers"},
+  "seed_data_creation": "Created the TEST_ tour 'TEST_Gita Iter5' (id tmx4zmq3p8l1m) as a bozza, never published, then deleted it with remove('tours',id). No booking was confirmed. DELETE /api/admin/demo was not run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login: openAuth('login'), then #lg_mail/#lg_pw, then doLogin(). Editor: newTour(); the type select is page.locator('select').first. The booking modal birth-date fields #occ_e_0_N are type=date (fill 'YYYY-MM-DD'). On t_trentino the double room already has 2 rows: #occ_n_0_1. Then bookingStep(2), autoSeats(), bookingStep(3). Do not confirm."
+}

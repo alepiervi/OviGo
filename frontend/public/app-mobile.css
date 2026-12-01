@@ -89,3 +89,4 @@ body.ab-on{padding-bottom:110px}
 .appsteps li{margin:6px 0}
 .list .item,.notice,td{overflow-wrap:anywhere}
 .grid>.btn{white-space:normal;height:auto;line-height:1.3;min-width:0;text-align:center;justify-content:center}
+.btn.block{white-space:normal;height:auto;line-height:1.3;text-align:center}

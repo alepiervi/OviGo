@@ -17,6 +17,11 @@
 ## Done (2026-06, iteration 3) – Notifica al gruppo
 - CRM → «📲 Notifica al gruppo» + pulsante «📲 Notifica» in Programmazione gruppi: messaggio (max 500, modelli veloci) a tutti gli iscritti del viaggio → notifica in app + push sul telefono (+ email se Brevo attivo)
 - API GET/POST /api/tour/{tid}/gruppo (solo agenzia del viaggio o admin), storico in db.avvisi_gruppo; «Messaggio al gruppo» in Convocazioni usa lo stesso invio
+## Done (2026-06, iteration 4-5) – Bug editor Gita di un giorno
+- Root cause: due funzioni chiamate quoteBox → la scheda «Quote e margini» non mostrava le quote (rinominata shareQuoteBox)
+- Nuovo riquadro «Quota a persona» per viaggi senza camere: adulto + bambini (età max, sconto % o quota fissa €), prezzo bambino usato in pagina pubblica e prenotazione
+- Documenti: il certificato medico del «Cammino» non resta più cambiando tipologia; chip per togliere qualsiasi documento + aggiunta documenti personalizzati
+- Gita di un giorno: una sola data, «1 giorno», trattamento «Nessuno» visibile; pulsanti di pagamento che non si sovrappongono
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy
