@@ -1,0 +1,37 @@
+{
+  "summary": "Tested the photo upload fix on both the backend and the frontend, logged in as stefania@viaggidelsole.demo. Every requested item passes. Backend (7/7 pytest): POST /api/foto returns 401 for anonymous users, 403 for a client, and 400 for a wrong content type or an empty body. JPEG and PNG uploads return {id, url:'/api/foto/<id>', bytes}. GET returns the same bytes with the right image content type. An unknown id gives 404. Frontend, on demo tour t_vienna: 'Carica foto' (media-upload-tour) uploaded a real 1200x800 JPG, which showed in the gallery right away with the Copertina badge. A second upload followed by a click on media-cover-btn-1 made the second photo the cover. The public home card, the search card and the tour page hero all showed the new cover with naturalWidth 1200. Picking locandina-foto-1 and then 'Salva e aggiorna' saved fotoLocandina, and the Locandina modal showed the chosen photo (red) instead of the drawn art or the cover (blue). 'Scarica immagine per WhatsApp e social' downloaded a 1080x1350 PNG with the photo pixels in it, so the canvas was not tainted and there were no errors. 'Come la copertina' reset fotoLocandina to '' and locandinaImg fell back to the cover. Hotel box media-upload-h0 uploads worked. 'Scegli dal catalogo' listed the uploaded photos with a '✓ nel viaggio' badge, and adding from it worked. On a new tour, save-draft-for-photos-btn saved a draft, stayed on the Foto tab and showed the upload boxes; uploading the same file again reused the catalog entry (hash dedupe). The CRM '📷 Catalogo foto' page uploaded with a tag. Deleting an unused photo worked: foto_store got is_deleted=true and GET /api/foto/<id> then returned 404. Deleting a photo still in use returned 400. There were no page errors in any run.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/foto/{id}", "issue": "The backend sends 'Cache-Control: public, max-age=31536000, immutable' (checked on :8001), but the preview ingress rewrites it to 'no-store, no-cache, must-revalidate'. This is an environment issue only and should be fine in production. The test accepts either value."},
+      {"endpoint": "GET /api/foto/{id}", "issue": "If the storage backend fails (5xx), the endpoint answers 404 'Foto non trovata' instead of 502, which hides storage outages."},
+      {"endpoint": "DELETE /api/doc/catalogo/{id}", "issue": "The regex ^/api/foto/... only matches relative URLs. If window.OVIGO_API is set (e.g. in a native app build), fotoUpload saves an absolute URL and the foto_store doc is never soft-deleted."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "openCatalogo modal 'Fatto' button", "issue": "Adding photos from the catalog does not re-render the editor behind the modal. The 'Fatto' button only runs UI.catPick=null;closeModal(), so after closing, the hotel box showed 2 images while state had 3 until the next renderAll.", "selector": "button 'Fatto' in Catalogo foto modal", "priority": "LOW"},
+      {"component": "catalogoPagina usage label", "issue": "usoCatalogo counts media docs, not distinct tours. A photo used in a tour's gallery and in one of its hotel boxes shows 'usata in 2 viaggi' (and 'usata in 3 viaggi' for 2 tours). The singular is also wrong: 'usata in 1 viaggi'.", "selector": "catalogoPagina .tiny.muted", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_ovigo_foto.py", "/app/test_reports/pytest/pytest_foto.xml"],
+  "action_items": [
+    "In the openCatalogo 'Fatto' button (and the modal close) call renderAll() so the editor shows photos added from the catalog",
+    "In usoCatalogo/catalogoPagina count distinct tourIds and fix the singular ('1 viaggio')",
+    "Optional: when a media item is removed from a tour and its img equals t.fotoLocandina, clear fotoLocandina; otherwise the locandina can point to a photo that is later deleted from the catalog and show a broken image",
+    "Optional: return 502 from GET /api/foto when storage fails, and match absolute /api/foto URLs when deleting from the catalog"
+  ],
+  "critical_code_review_comments": [
+    "foto_get keeps a process-local _FOTO_CACHE that is fully cleared once it holds more than 200 entries. That is fine for an MVP, but it is per worker and the clearing is crude.",
+    "Uploaded objects are only soft-deleted (is_deleted). The objects stay in Emergent storage, and photos uploaded by API calls that were never added to the catalog are orphaned.",
+    "fotoLocandina is not validated against the tour's media, so a stale reference is possible (see action items)."
+  ],
+  "updated_files": ["/app/backend/tests/test_ovigo_foto.py"],
+  "success_rate": {"backend": "100% (7/7)", "frontend": "100% of requested flows (7/7); 2 low-priority UI leftovers"},
+  "seed_data_creation": "Created test photos test_a..d (catalog entries and media on t_vienna and its h0 hotel), plus the TEST_ tour 'TEST_Foto Iter6' (tmx50aol3xdp9, bozza). Cleanup was done through the API by id: all 6 media docs, the TEST tour, and catalog entries test_a/b/c were deleted (test_d was deleted through the UI). The pytest-only foto_store docs were set to is_deleted=true. t_vienna is still 'pubblicato' with 0 media; fotoLocandina is '' (it was absent before; the behaviour is the same). The pre-existing catalog entry ctmx505dcpz2a8 (icon-512) was not touched. DELETE /api/admin/demo was not run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login: openAuth('login'), #lg_mail/#lg_pw, doLogin(). Editor: go('crm'); editTour('t_vienna'); UI.etab='foto'; renderAll(). The file input sits inside label [data-testid=media-upload-tour|h0]; use set_input_files. On published tours use 'Salva e aggiorna', not 'Salva bozza', which would unpublish. Delete docs with DELETE /api/doc/{coll}/{id} and a Bearer token. Run pytest with -p no:xdist and export REACT_APP_BACKEND_URL."
+}

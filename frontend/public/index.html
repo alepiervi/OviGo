@@ -4346,7 +4346,7 @@ function openCatalogo(tid, where){
   openModal(`<h2>Catalogo foto</h2><div class="row" style="gap:8px;margin-bottom:10px"><input id="cat_q" placeholder="Cerca per luogo o nome (es. Matera, hotel, mare)" value="${esc(UI.catQ||'')}" oninput="UI.catQ=this.value;clearTimeout(window._cq);window._cq=setTimeout(()=>{openCatalogo('${tid}','${where}');const e=document.getElementById('cat_q');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},250)" style="flex:1"><label class="btn sm">⬆️ Carica nuove<input type="file" accept="image/*" multiple style="display:none" onchange="caricaFoto(this.files,'${esc(((S.tours[tid]||{}).destinazione||(S.tours[tid]||{}).titolo||'').replace(/'/g,''))}',{tid:'${tid}',where:'${where}'}).then(()=>openCatalogo('${tid}','${where}'))"></label></div>
   <p class="small muted">Clicca una foto per aggiungerla al viaggio. ${list.length} foto.</p>
   <div style="max-height:60vh;overflow:auto">${list.length?catGrid(list, c=>`aggiungiDaCatalogo('${tid}','${where}','${c.id}')`, c=>inTour.has(c.id)):'<div class="empty small">Nessuna foto: caricane qualcuna.</div>'}</div>
-  <div class="row" style="margin-top:12px"><button class="btn pri" onclick="UI.catPick=null;closeModal()">Fatto</button></div>`);
+  <div class="row" style="margin-top:12px"><button class="btn pri" onclick="UI.catPick=null;closeModal();renderAll()">Fatto</button></div>`);
 }
 function catalogoPagina(){
   const list = catFiltra(catalogoMio()), tot = list.reduce((s,c)=>s+(c.kb||0),0), orig = list.reduce((s,c)=>s+(c.originaleKb||c.kb||0),0);
@@ -4356,7 +4356,7 @@ function catalogoPagina(){
   <input placeholder="Cerca nel catalogo…" value="${esc(UI.catQ||'')}" oninput="UI.catQ=this.value;clearTimeout(window._cq);window._cq=setTimeout(renderAll,300)" style="margin-bottom:10px">
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px">${list.map(c=>{ const uso = usoCatalogo(c.id), mio = me().ruolo==='admin' || c.orgId===catOwner(); return `<div class="card" style="overflow:hidden"><img src="${cImg(c.url,400)}" loading="lazy" alt="" style="width:100%;height:120px;object-fit:cover;display:block"><div style="padding:8px">
     ${mio?`<input value="${esc(c.tag||'')}" placeholder="Luogo / argomento" onchange="save('catalogo', Object.assign({}, S.catalogo['${c.id}'], {tag:this.value}))" style="padding:5px 8px;font-size:.8rem">`:`<b class="small">${esc(c.tag||'')}</b> <span class="badge">OVIGO</span>`}
-    <div class="tiny muted" style="margin-top:4px">${c.w||'?'}×${c.h||'?'} px · ${c.kb||'?'} KB · ${uso.length?`usata in ${uso.length} viaggi`:'non usata'}</div>
+    <div class="tiny muted" style="margin-top:4px">${c.w||'?'}×${c.h||'?'} px · ${c.kb||'?'} KB · ${uso.length?`usata in ${(n=>n===1?'1 viaggio':n+' viaggi')(new Set(uso.map(m=>m.tourId)).size)}`:'non usata'}</div>
     ${mio?`<div class="row" style="gap:4px;margin-top:6px"><a class="tiny" href="${cImg(c.url,2400)}" target="_blank" rel="noopener">Apri</a>${uso.length?'':` · <a class="tiny" style="cursor:pointer;color:var(--red)" onclick="eliminaFotoCatalogo('${c.id}')">Elimina</a>`}</div>`:''}</div></div>`; }).join('') || '<div class="empty small">Il catalogo è vuoto.</div>'}</div>`;
 }
 async function eliminaFotoCatalogo(id){

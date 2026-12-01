@@ -22,6 +22,9 @@
 - Nuovo riquadro «Quota a persona» per viaggi senza camere: adulto + bambini (età max, sconto % o quota fissa €), prezzo bambino usato in pagina pubblica e prenotazione
 - Documenti: il certificato medico del «Cammino» non resta più cambiando tipologia; chip per togliere qualsiasi documento + aggiunta documenti personalizzati
 - Gita di un giorno: una sola data, «1 giorno», trattamento «Nessuno» visibile; pulsanti di pagamento che non si sovrappongono
+## Done (2026-06, iteration 6) – Foto personalizzate per card e locandine
+- Root cause: upload solo su Cloudinary (non configurato). Ora fallback su archivio Emergent: POST /api/foto (agenzia/admin, corpo immagine), GET /api/foto/{id} pubblico; db.foto_store (soft delete)
+- Editor «Foto e mappa»: ★ sceglie la copertina della card, «Immagine della locandina» (fotoLocandina) usata in locandina e immagine social; nuovo viaggio: «Salva bozza e aggiungi foto»
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy

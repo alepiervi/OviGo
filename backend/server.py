@@ -1080,7 +1080,7 @@ async def remove_doc(c: str, id_: str, request: Request):
             raise HTTPException(400, "Foto usata in uno o più viaggi: toglila prima dai viaggi")
         if d.get("publicId"):
             fire(cloudinary_destroy(d["publicId"]))
-        m = re.match(r"^/api/foto/([\w-]+)$", d.get("url") or "")
+        m = re.search(r"/api/foto/([\w-]+)$", d.get("url") or "")
         if m:
             await db.foto_store.update_one({"_id": m.group(1)}, {"$set": {"is_deleted": True}})
     await delete_doc(c, id_)
@@ -1570,8 +1570,10 @@ async def foto_get(fid: str):
     data = _FOTO_CACHE.get(fid)
     if data is None:
         r = await storage_req("GET", f["path"])
-        if r.status_code != 200:
+        if r.status_code == 404:
             raise HTTPException(404, "Foto non trovata")
+        if r.status_code != 200:
+            raise HTTPException(502, "Archivio foto non raggiungibile, riprova")
         data = r.content
         if len(_FOTO_CACHE) > 200:
             _FOTO_CACHE.clear()
