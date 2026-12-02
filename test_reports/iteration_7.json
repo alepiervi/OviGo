@@ -1,0 +1,37 @@
+{
+  "summary": "Tested the Cloudinary integration end to end on the real account: backend pytest 8/8 and every requested UI flow passed. POST /api/foto returns 409. POST /api/cloudinary/firma returns 401 for anonymous users, 403 for a client, folder ovigo/o_sole for stefania and ovigo/catalogo-ovigo for admin, with a valid SHA-1 signature. As stefania on t_vienna, 'Carica foto' (gallery) and the hotel box media-upload-h0 sent the file straight to api.cloudinary.com. No /api/foto request was made. The media img and catalogo url start with https://res.cloudinary.com/u4kfvhh7/, and the catalogo doc has publicId ovigo/o_sole/..., w/h 900x600, kb 12, a tag (the tour destination) and a hash. Uploading the same file again reused the catalog entry (catalog count stayed at 2). 'Scegli dal catalogo' on t_trentino reused photo A. The catalog page then showed 'usata in 2 viaggi' and 'usata in 1 viaggio', so the iteration 6 count and singular bugs are fixed. The home card, search card, tour hero and Locandina all load Cloudinary f_auto/q_auto transforms. The WhatsApp PNG (1080x1350) contains the photo pixels (220,40,41), so the canvas was not tainted. Admin admin@ovigo.it sees stefania's photos and a shared photo it uploaded (orgId null, folder catalogo-ovigo). Gennaro (o_sud) sees only that OVIGO photo plus his own, not stefania's, and gets 403 when deleting hers. A CRM catalog-page upload with the tag TEST_Napoli worked, and 'Elimina' on that unused photo removed it; Cloudinary destroy returned 200 and the CDN URL returns 404. POST /api/admin/migra-foto returns {spostate, inAttesa} for admin and 403 for an agency. One bug: the startup migration also moved the soft-deleted iteration 6 test photos to the user's Cloudinary (10 orphan assets). I destroyed them by hand.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "migra_foto_su_cloudinary (startup + POST /api/admin/migra-foto)", "issue": "The query is {migrata: {$ne: true}} with no is_deleted filter. At startup it uploaded 10 foto_store docs to the user's Cloudinary (ovigo/o_sole/...). 8 of them had is_deleted=true and none was referenced by catalogo, media or tours, so all 10 were orphan assets. I destroyed all 10 by hand (CDN URLs now return 404). Fix: filter {is_deleted: {$ne: true}} and, ideally, skip photos that nothing references."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "catalogoPagina (admin)", "issue": "The admin sees every agency's photos but nothing shows which agency (affiliate) owns each one, and there is no filter by agency. Photos look the same as the admin's own, except that the OVIGO badge appears only on shared ones. The request asks for a catalog of the photos used by affiliates, so an agency badge or filter is needed.", "selector": "ADMIN_SECTIONS.catalogo", "priority": "LOW"},
+      {"component": "caricaFoto dedupe (admin)", "issue": "For the admin, catalogoMio() returns all agencies' photos. If the admin uploads a file an agency already has, the agency-owned entry is reused and no shared OVIGO photo is created, so other agencies never see it.", "selector": "caricaFoto", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Catalogo foto KPI", "issues": ["'Spazio occupato' shows 0.0 MB for small catalogs. Showing KB below 1 MB would be clearer."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ovigo_cloudinary.py", "/app/test_reports/pytest/pytest_cloudinary.xml"],
+  "action_items": [
+    "In migra_foto_su_cloudinary, add is_deleted != true to the foto_store query, and optionally skip unreferenced photos, so orphans are no longer pushed to the user's Cloudinary",
+    "Optional: show the owning agency (org name badge, filter) in the admin catalog view",
+    "Optional: for the admin, dedupe only against OVIGO photos (orgId null) so a shared copy can be created"
+  ],
+  "critical_code_review_comments": [
+    "caricaFoto calls /api/cloudinary/firma even when every selected file is a duplicate. This is harmless, but the call could be made lazily.",
+    "The signature only covers folder and timestamp, so it can be reused for any upload into that folder for about 1 hour. Consider adding allowed_formats or an upload preset with a size limit.",
+    "cloudinary_destroy is fire-and-forget and only logs failures. If it fails, the asset is orphaned with no retry.",
+    "server.py is 1821 lines and index.html is 4523 lines, far beyond the 700-line guideline."
+  ],
+  "updated_files": ["/app/backend/tests/test_ovigo_cloudinary.py"],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "100% of requested flows; 1 minor backend bug (migration orphans)"},
+  "seed_data_creation": "Uploaded 5 test images: pytest (deleted in the test), test_cld_a/b (stefania), test_cld_c (admin, OVIGO shared), test_cld_d (gennaro, deleted through the UI). All catalog entries and the 2 media docs on t_vienna (gallery + h0), plus the temporary one on t_trentino, were deleted by id. All Cloudinary assets were destroyed (CDN URLs return 404). I also destroyed the 10 orphan assets that the startup migration created from iteration 6 test photos. The catalogo collection is now empty, as it was at the start. t_vienna is still 'pubblicato' and fotoLocandina is ''. DELETE /api/admin/demo was not run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Cloudinary cloud u4kfvhh7. CLOUDINARY_URL comes from the process env, not backend/.env. Login: openAuth('login'), #lg_mail/#lg_pw, doLogin(). Agency editor: go('crm'); editTour('t_vienna'); UI.etab='foto'; renderAll(). File inputs sit inside label [data-testid=media-upload-tour|h0]. Catalog page: UI.sub='catalogo'; renderAll() (admin: go('admin') first); upload through 'label:has-text(\"Carica foto dal PC\") input' with #cat_tag. gennaro@toursud.demo (o_sud) / Ovigo2026!. Keep uploads minimal and destroy them afterwards: the account is the user's real one."
+}

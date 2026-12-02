@@ -1631,8 +1631,12 @@ async def migra_foto_su_cloudinary() -> int:
     if not (CLD_CLOUD and CLD_KEY and CLD_SECRET):
         return 0
     n = 0
-    async for f in db.foto_store.find({"migrata": {"$ne": True}}):
+    async for f in db.foto_store.find({"migrata": {"$ne": True}, "is_deleted": {"$ne": True}}):
         old = f"/api/foto/{f['_id']}"
+        rx = {"$regex": re.escape(old) + "$"}
+        if not (await db.catalogo.count_documents({"url": rx}) or await db.media.count_documents({"img": rx}) or await db.tours.count_documents({"fotoLocandina": rx})):
+            await db.foto_store.update_one({"_id": f["_id"]}, {"$set": {"migrata": True, "inutilizzata": True}})
+            continue
         try:
             r = await storage_req("GET", f["path"])
             if r.status_code != 200:
@@ -1642,7 +1646,6 @@ async def migra_foto_su_cloudinary() -> int:
             log.warning("migrazione foto %s: %s", f["_id"], e)
             continue
         new = j["secure_url"]
-        rx = {"$regex": re.escape(old) + "$"}
         async for c in db.catalogo.find({"url": rx}):
             await put("catalogo", {**c, "id": c["_id"], "url": new, "publicId": j.get("public_id", ""), "kb": round(j.get("bytes", 0) / 1024) or c.get("kb")})
         async for m in db.media.find({"img": rx}):
@@ -1661,7 +1664,7 @@ async def migra_foto(request: Request):
     await need_admin(request)
     if not (CLD_CLOUD and CLD_KEY and CLD_SECRET):
         raise HTTPException(503, "Cloudinary non configurato")
-    return {"spostate": await migra_foto_su_cloudinary(), "inAttesa": await db.foto_store.count_documents({"migrata": {"$ne": True}})}
+    return {"spostate": await migra_foto_su_cloudinary(), "inAttesa": await db.foto_store.count_documents({"migrata": {"$ne": True}, "is_deleted": {"$ne": True}})}
 
 
 # ------------------------------------------------------------------ notifica a tutto il gruppo di un viaggio

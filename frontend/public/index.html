@@ -4300,7 +4300,7 @@ async function caricaFoto(files, tag, dest){
     toast(`Caricamento ${++n} di ${files.length}…`);
     try{
       const hash = await hashFile(f);
-      let c = hash && catalogoMio().find(x=>x.hash===hash);
+      let c = hash && catalogoMio().find(x=>x.hash===hash && ((x.orgId||null)===(catOwner()||null) || !x.orgId));
       if(c){ riusate++; }
       else {
         const p = await prepImage(f);
@@ -4339,7 +4339,9 @@ function mediaEditor(t){
 function catGrid(list, onPick, picked){
   return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px">${list.map(c=>`<div class="card" style="overflow:hidden;cursor:${onPick?'pointer':'default'};position:relative" ${onPick?`onclick="${onPick(c)}"`:''}><img src="${cImg(c.url,320)}" loading="lazy" alt="" style="width:100%;height:100px;object-fit:cover;display:block">${picked&&picked(c)?'<span class="badge green" style="position:absolute;top:6px;left:6px">✓ nel viaggio</span>':''}${c.orgId?'':'<span class="badge" style="position:absolute;top:6px;right:6px">OVIGO</span>'}<div class="tiny" style="padding:6px 8px"><b>${esc(c.tag||c.nome||'')}</b>${c.tag&&c.nome?`<div class="muted">${esc(c.nome)}</div>`:''}</div></div>`).join('')}</div>`;
 }
-function catFiltra(list){ const q = (UI.catQ||'').toLowerCase().trim(); return q ? list.filter(c=>((c.tag||'')+' '+(c.nome||'')).toLowerCase().includes(q)) : list; }
+function catFiltra(list){ const q = (UI.catQ||'').toLowerCase().trim(); if(UI.catOrg) list = list.filter(c=>UI.catOrg==='ovigo' ? !c.orgId : c.orgId===UI.catOrg); return q ? list.filter(c=>((c.tag||'')+' '+(c.nome||'')+' '+((S.orgs[c.orgId]||{}).nome||'')).toLowerCase().includes(q)) : list; }
+function kbFmt(kb){ return kb>=1024 ? (kb/1024).toFixed(1)+' MB' : Math.round(kb)+' KB'; }
+function catOrgFilter(){ if(me().ruolo!=='admin') return ''; const ids = [...new Set(Object.values(S.catalogo).map(c=>c.orgId).filter(Boolean))]; return `<select data-testid="cat-org-filter" style="max-width:260px;margin-bottom:10px" onchange="UI.catOrg=this.value;renderAll()"><option value="">Tutte le agenzie</option><option value="ovigo" ${UI.catOrg==='ovigo'?'selected':''}>Solo OVIGO (condivise)</option>${ids.map(i=>`<option value="${i}" ${UI.catOrg===i?'selected':''}>${esc((S.orgs[i]||{}).nome||i)} (${Object.values(S.catalogo).filter(c=>c.orgId===i).length})</option>`).join('')}</select>`; }
 function openCatalogo(tid, where){
   UI.catPick = {tid, where};
   const list = catFiltra(catalogoMio()), inTour = new Set(mediaOf(tid, where).map(m=>m.catalogoId));
@@ -4351,11 +4353,11 @@ function openCatalogo(tid, where){
 function catalogoPagina(){
   const list = catFiltra(catalogoMio()), tot = list.reduce((s,c)=>s+(c.kb||0),0), orig = list.reduce((s,c)=>s+(c.originaleKb||c.kb||0),0);
   return `<h2>📷 Catalogo foto</h2><p class="small muted">Tutte le foto della ${me().ruolo==='admin'?'piattaforma (quelle «OVIGO» le vedono tutte le agenzie)':'tua agenzia, più quelle messe a disposizione da OVIGO'}. Una foto caricata qui si usa in tutti i viaggi che vuoi.</p>
-  <div class="grid g3" style="margin:12px 0"><div class="card kpi"><div class="v">${list.length}</div><div class="l">Foto</div></div><div class="card kpi"><div class="v">${(tot/1024).toFixed(1)} MB</div><div class="l">Spazio occupato</div></div><div class="card kpi"><div class="v">${orig?Math.round((1-tot/orig)*100):0}%</div><div class="l">Peso risparmiato rispetto agli originali</div></div></div>
+  <div class="grid g3" style="margin:12px 0"><div class="card kpi"><div class="v">${list.length}</div><div class="l">Foto</div></div><div class="card kpi"><div class="v">${kbFmt(tot)}</div><div class="l">Spazio occupato</div></div><div class="card kpi"><div class="v">${orig?Math.round((1-tot/orig)*100):0}%</div><div class="l">Peso risparmiato rispetto agli originali</div></div></div>
   <div class="card pad" style="margin-bottom:14px"><div class="row" style="gap:8px;align-items:end;flex-wrap:wrap"><div class="field" style="flex:1;min-width:220px;margin:0"><label>Luogo o argomento delle nuove foto</label><input id="cat_tag" placeholder="Es. Matera, Sassi"></div><label class="btn pri">⬆️ Carica foto dal PC<input type="file" accept="image/*" multiple style="display:none" onchange="caricaFoto(this.files, val('cat_tag')).then(()=>renderAll())"></label></div></div>
-  <input placeholder="Cerca nel catalogo…" value="${esc(UI.catQ||'')}" oninput="UI.catQ=this.value;clearTimeout(window._cq);window._cq=setTimeout(renderAll,300)" style="margin-bottom:10px">
+  ${catOrgFilter()}<input placeholder="Cerca nel catalogo…" value="${esc(UI.catQ||'')}" oninput="UI.catQ=this.value;clearTimeout(window._cq);window._cq=setTimeout(renderAll,300)" style="margin-bottom:10px">
   <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px">${list.map(c=>{ const uso = usoCatalogo(c.id), mio = me().ruolo==='admin' || c.orgId===catOwner(); return `<div class="card" style="overflow:hidden"><img src="${cImg(c.url,400)}" loading="lazy" alt="" style="width:100%;height:120px;object-fit:cover;display:block"><div style="padding:8px">
-    ${mio?`<input value="${esc(c.tag||'')}" placeholder="Luogo / argomento" onchange="save('catalogo', Object.assign({}, S.catalogo['${c.id}'], {tag:this.value}))" style="padding:5px 8px;font-size:.8rem">`:`<b class="small">${esc(c.tag||'')}</b> <span class="badge">OVIGO</span>`}
+    ${mio?`<input value="${esc(c.tag||'')}" placeholder="Luogo / argomento" onchange="save('catalogo', Object.assign({}, S.catalogo['${c.id}'], {tag:this.value}))" style="padding:5px 8px;font-size:.8rem">`:`<b class="small">${esc(c.tag||'')}</b> <span class="badge">OVIGO</span>`}${me().ruolo==='admin'?`<div style="margin-top:4px"><span class="badge" data-testid="cat-org-badge">${c.orgId?esc((S.orgs[c.orgId]||{}).nome||c.orgId):'OVIGO · condivisa'}</span></div>`:''}
     <div class="tiny muted" style="margin-top:4px">${c.w||'?'}×${c.h||'?'} px · ${c.kb||'?'} KB · ${uso.length?`usata in ${(n=>n===1?'1 viaggio':n+' viaggi')(new Set(uso.map(m=>m.tourId)).size)}`:'non usata'}</div>
     ${mio?`<div class="row" style="gap:4px;margin-top:6px"><a class="tiny" href="${cImg(c.url,2400)}" target="_blank" rel="noopener">Apri</a>${uso.length?'':` · <a class="tiny" style="cursor:pointer;color:var(--red)" onclick="eliminaFotoCatalogo('${c.id}')">Elimina</a>`}</div>`:''}</div></div>`; }).join('') || '<div class="empty small">Il catalogo è vuoto.</div>'}</div>`;
 }

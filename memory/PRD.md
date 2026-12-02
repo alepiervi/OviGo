@@ -25,6 +25,10 @@
 ## Done (2026-06, iteration 6) – Foto personalizzate per card e locandine
 - Root cause: upload solo su Cloudinary (non configurato). Ora fallback su archivio Emergent: POST /api/foto (agenzia/admin, corpo immagine), GET /api/foto/{id} pubblico; db.foto_store (soft delete)
 - Editor «Foto e mappa»: ★ sceglie la copertina della card, «Immagine della locandina» (fotoLocandina) usata in locandina e immagine social; nuovo viaggio: «Salva bozza e aggiungi foto»
+## Done (2026-06, iteration 7) – Cloudinary attivo
+- CLOUDINARY_URL configurato (tollerato anche il prefisso «CLOUDINARY_URL=»): tutte le foto vanno su Cloudinary (cartella ovigo/<agenzia>), POST /api/foto risponde 409
+- Migrazione automatica all'avvio (e POST /api/admin/migra-foto) delle foto caricate prima sull'archivio di riserva, solo quelle usate
+- Catalogo foto: ogni caricamento entra nel catalogo dell'agenzia; admin vede tutte le agenzie con badge e filtro per agenzia
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy
