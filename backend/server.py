@@ -61,7 +61,8 @@ CORS_ORIGINS = [o.strip() for o in os.environ.get("CORS_ORIGINS", "*").split(","
 JWT_SECRET = os.environ.get("JWT_SECRET", "")
 
 # Cloudinary: CLOUDINARY_URL=cloudinary://API_KEY:API_SECRET@CLOUD_NAME  oppure le tre variabili separate
-_cu = urlparse(os.environ.get("CLOUDINARY_URL", "")) if os.environ.get("CLOUDINARY_URL") else None
+_cu_raw = re.sub(r"^\s*CLOUDINARY_URL\s*=\s*", "", os.environ.get("CLOUDINARY_URL", "")).strip().strip("'\"")
+_cu = urlparse(_cu_raw) if _cu_raw else None
 CLD_CLOUD = os.environ.get("CLOUDINARY_CLOUD_NAME") or (_cu.hostname if _cu else "") or ""
 CLD_KEY = os.environ.get("CLOUDINARY_API_KEY") or (_cu.username if _cu else "") or ""
 CLD_SECRET = os.environ.get("CLOUDINARY_API_SECRET") or (_cu.password if _cu else "") or ""
@@ -1534,6 +1535,8 @@ async def foto_upload(request: Request):
     u = await need_user(request)
     if u.get("ruolo") not in ("organizzatore", "admin"):
         deny()
+    if CLD_CLOUD and CLD_KEY and CLD_SECRET:
+        raise HTTPException(409, "Le foto si caricano su Cloudinary")
     mime = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
     if mime not in FOTO_TYPES:
         raise HTTPException(400, "Sono accettate solo immagini JPG, PNG, WEBP o GIF")
@@ -1611,6 +1614,54 @@ async def cloudinary_destroy(public_id: str):
                           data={"public_id": public_id, "timestamp": ts, "api_key": CLD_KEY, "signature": cld_sign({"public_id": public_id, "timestamp": ts})})
     except Exception as e:
         log.warning("Cloudinary destroy: %s", e)
+
+
+async def cloudinary_upload(data: bytes, mime: str, folder: str) -> dict:
+    ts = int(time.time())
+    async with httpx.AsyncClient(timeout=120) as cl:
+        r = await cl.post(f"https://api.cloudinary.com/v1_1/{CLD_CLOUD}/image/upload",
+                          data={"folder": folder, "timestamp": ts, "api_key": CLD_KEY, "signature": cld_sign({"folder": folder, "timestamp": ts})},
+                          files={"file": ("foto", data, mime)})
+    r.raise_for_status()
+    return r.json()
+
+
+async def migra_foto_su_cloudinary() -> int:
+    """Sposta su Cloudinary le foto caricate quando Cloudinary non era ancora collegato."""
+    if not (CLD_CLOUD and CLD_KEY and CLD_SECRET):
+        return 0
+    n = 0
+    async for f in db.foto_store.find({"migrata": {"$ne": True}}):
+        old = f"/api/foto/{f['_id']}"
+        try:
+            r = await storage_req("GET", f["path"])
+            if r.status_code != 200:
+                continue
+            j = await cloudinary_upload(r.content, f["mime"], "ovigo/" + (f.get("orgId") if f.get("orgId") not in (None, "", "ovigo") else "catalogo-ovigo"))
+        except Exception as e:
+            log.warning("migrazione foto %s: %s", f["_id"], e)
+            continue
+        new = j["secure_url"]
+        rx = {"$regex": re.escape(old) + "$"}
+        async for c in db.catalogo.find({"url": rx}):
+            await put("catalogo", {**c, "id": c["_id"], "url": new, "publicId": j.get("public_id", ""), "kb": round(j.get("bytes", 0) / 1024) or c.get("kb")})
+        async for m in db.media.find({"img": rx}):
+            await put("media", {**m, "id": m["_id"], "img": new})
+        async for t in db.tours.find({"fotoLocandina": rx}):
+            await put("tours", {**t, "id": t["_id"], "fotoLocandina": new})
+        await db.foto_store.update_one({"_id": f["_id"]}, {"$set": {"migrata": True, "cloudinaryUrl": new, "migrataAt": iso_now()}})
+        n += 1
+    if n:
+        log.info("Foto spostate su Cloudinary: %d", n)
+    return n
+
+
+@app.post("/api/admin/migra-foto")
+async def migra_foto(request: Request):
+    await need_admin(request)
+    if not (CLD_CLOUD and CLD_KEY and CLD_SECRET):
+        raise HTTPException(503, "Cloudinary non configurato")
+    return {"spostate": await migra_foto_su_cloudinary(), "inAttesa": await db.foto_store.count_documents({"migrata": {"$ne": True}})}
 
 
 # ------------------------------------------------------------------ notifica a tutto il gruppo di un viaggio
@@ -1759,6 +1810,7 @@ async def startup():
             await db.bookings.create_index("tourId")
         except Exception as e:
             log.warning("indici: %s", e)
+    fire(migra_foto_su_cloudinary())
     if not BREVO_API_KEY:
         log.warning("BREVO_API_KEY non impostata: le email non vengono inviate")
 
