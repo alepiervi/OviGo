@@ -88,13 +88,14 @@ async def genera(db, mese: str, org_id: str = None, notify=None, iso_now=None) -
         doc = {"_id": sid, "mese": mese, "orgId": pagante, "rivenditoreOrgId": venditore, "righe": righe,
                "vendite": len(righe), "pax": sum(r["pax"] for r in righe), "venduto": round(sum(r["totale"] for r in righe), 2),
                "totale": round(sum(r["commissione"] for r in righe), 2), "stato": "da pagare",
-               "createdAt": (old or {}).get("createdAt") or iso_now(), "aggiornatoAt": iso_now()}
+               "createdAt": (old or {}).get("createdAt") or iso_now(), "aggiornatoAt": iso_now(), "notificatoAt": (old or {}).get("notificatoAt")}
         await db.estratti.replace_one({"_id": sid}, doc, upsert=True)
-        if notify and not old:
+        if notify and not doc["notificatoAt"]:
             ven = await db.orgs.find_one({"_id": venditore}) or {}
             pag = await db.orgs.find_one({"_id": pagante}) or {}
             await notify("org:" + pagante, f"🧾 Estratto conto di {mese_label(mese)}: devi {eur(doc['totale'])} di commissioni a {ven.get('nome', '')}.", {"estrattoId": sid})
             await notify("org:" + venditore, f"🧾 Estratto conto di {mese_label(mese)}: {pag.get('nome', '')} ti deve {eur(doc['totale'])} di commissioni.", {"estrattoId": sid})
+            await db.estratti.update_one({"_id": sid}, {"$set": {"notificatoAt": iso_now()}})
         out.append(sid)
     # estratti non pagati rimasti senza vendite (es. prenotazioni annullate): annullati, non cancellati
     q = {"mese": mese, "stato": "da pagare", "_id": {"$nin": out}}

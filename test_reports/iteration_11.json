@@ -1,0 +1,39 @@
+{
+  "summary": "Tested Estratti conto agenzie end to end, backend and frontend. Backend pytest: 16 of 17 passed. Covered list/get/genera/pdf/pagato permissions (admin, payer, beneficiary, unrelated agency elena/o_cammini, client, anon), bad month 400, the fisso and perc commission rules (fisso 15x3=45, perc 10% of 200=20, total 65), annulled booking dropped (45), statement with no sales left becomes 'annullato' and is hidden, paid statement not recomputed, beneficiary notified on paid, PDF content checked with pymupdf (both agencies, IBAN, dd/mm/yyyy dates, lines, totals), cron 401/200/duplicato. A separate script checked cron notifications: when the cron creates a statement, both agencies get a notification. UI with gennaro: November 'Da pagare' row Viaggi del Sole 1/2/€722/€72,20; the PDF downloads; Segna pagato asks for confirmation, then the badge shows 'Pagato il ven 4 dic' and the button reads 'Annulla pagamento'; undoing works. stefania sees the row under 'Da ricevere' with no pay button and can download the PDF. The admin section lists all pairs. E2E: TEST tour with 15 € fisso, gennaro used 'Vendi a un cliente' for 3 pax in December, then 'Calcola il mese in corso' (provisional notice shown) gave €45, same in admin. Main bug: a manual recalculation before the 1st of the month stops the monthly cron notifications.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/cron/estratti -> estratti.genera(notify)", "issue": "The cron sends notifications only when the statement document does not exist yet (`if notify and not old`). Any earlier manual POST /api/estratti/genera creates the document without notifying (notify=None). This includes an agency or admin clicking 'Calcola il mese in corso' during the month, which the UI invites them to do. After that the 1st-of-month cron never notifies either agency. Reproduced in /app/tests/estratti_cron_notify_check.py: when the cron creates the pair, 2 notifications are sent; when the pair was calculated manually first, the cron sends 0.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/cron/estratti", "issue": "Returns 400 'Corpo non valido' when the request has no body or a non-JSON body, even with valid auth and an X-Webhook-Id. A cron endpoint should ack 2xx and treat the body as optional."},
+      {"endpoint": "POST /api/estratti/{id}/pagato", "issue": "Returns 403 for a statement that does not exist (it should be 404). It also lets an 'annullato' statement (total 0) be marked paid, which then freezes it so genera never recomputes it."},
+      {"endpoint": "server.py _cron_runs", "issue": "The in-memory set grows without limit. A minor issue, since the db.cron_runs upsert already deduplicates."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "CRM Estratti conto agenzie (beneficiary)", "issues": ["In the 'Da ricevere' table the badge says 'Da pagare'. From the beneficiary's side 'Da ricevere' or 'In attesa' would be clearer.", "The Venduto column shows '€ 722' with no decimals while Commissioni shows '€ 72,20', so the formats are mixed."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ovigo_estratti.py", "/app/tests/estratti_cron_notify_check.py", "/app/tests/estratti_e2e_setup.py", "/app/test_reports/pytest/pytest_estratti.xml"],
+  "action_items": [
+    "Cron notifications: add a flag such as notificatoAt to the estratto. Have the cron notify both agencies whenever the month is closed and the flag is not set, whether or not the document already exists, then set the flag.",
+    "/api/cron/estratti: accept an empty or non-JSON body (fall back to {}) and still return 200.",
+    "/api/estratti/{id}/pagato: return 404 when the statement is missing and reject stato 'annullato'.",
+    "Optional UX: show the beneficiary badge as 'Da ricevere' and format Venduto with 2 decimals."
+  ],
+  "critical_code_review_comments": [
+    "estratti.genera: notification depends only on whether the document exists, so manual and cron generation interfere (see the critical issue).",
+    "estratti.py was edited while my first run was in progress (gma date formatting: the stored data/partenza fields were ISO before the regenerate). After the regenerate everything showed dd/mm/yyyy and all PDF checks passed.",
+    "commFor() in the frontend prefers a collab agreement commission over the tour's commRivendita. That is correct, but the e2e €45 holds only because o_sud and o_sole have no collab agreement."
+  ],
+  "updated_files": ["/app/backend/tests/test_ovigo_estratti.py", "/app/tests/estratti_cron_notify_check.py", "/app/tests/estratti_e2e_setup.py"],
+  "success_rate": {"backend": "94% (16/17), plus 1 functional bug in cron notifications", "frontend": "100%"},
+  "seed_data_creation": "None left behind. TEST tours and bookings were deleted through the admin API. Temporary statements (es_2026-11_o_sole_o_cammini, es_2026-11_o_cammini_o_sole, es_2026-12_o_sole_o_sud) and the test notifications were deleted by id. es_2026-11_o_sud_o_sole was reset to 'da pagare' (72.2) and regenerated. The test cron run ids (TEST_...) remain in db.cron_runs; they are harmless.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=... pytest /app/backend/tests/test_ovigo_estratti.py. It creates and deletes its own TEST tour and bookings for the current month and resets the November statement to unpaid. The cron notification check is /app/tests/estratti_cron_notify_check.py, which uses o_sole<->o_cammini pairs in 2026-11 and cleans up. UI login: openAuth('login'), #lg_mail/#lg_pw, doLogin(); then go('crm') and click the '🧾 Estratti conto agenzie' sidebar link. Admin: go('admin'), then the aside link 'Estratti conto agenzie'. For the e2e, estratti_e2e_setup.py setup creates a published TEST tour t_TEST_es_e2e (15 fisso); cleanup removes it and regenerates the months.",
+  "rca of the issue": "estratti.genera(): `if notify and not old:` makes notification depend on the document not existing. POST /api/estratti/genera calls genera(..., notify=None), so a manual recalculation creates the document first. The cron then finds `old` and skips the notifications. Repro: create a reseller booking dated in the previous month, POST /api/estratti/genera {mese} as either agency, then POST /api/cron/estratti. No notifications with that estrattoId are created. Fix: keep a notificato/notificatoAt field and notify in the cron when it is missing."
+}

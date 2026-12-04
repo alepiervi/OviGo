@@ -1743,8 +1743,12 @@ async def estratto_pdf(eid: str, request: Request):
 async def estratto_pagato(eid: str, request: Request):
     u = await _need_org_or_admin(request)
     e = await db.estratti.find_one({"_id": eid})
-    if not e or not (u.get("ruolo") == "admin" or u.get("orgId") == e.get("orgId")):
+    if not e or not _estratto_visibile(u, e):
+        raise HTTPException(404, "Estratto non trovato")
+    if not (u.get("ruolo") == "admin" or u.get("orgId") == e.get("orgId")):
         deny()
+    if e.get("stato") == "annullato":
+        raise HTTPException(400, "Estratto annullato: non ci sono commissioni da pagare")
     body = await json_obj(request)
     pagato = bool(body.get("pagato", True))
     await db.estratti.update_one({"_id": eid}, {"$set": {"stato": "pagato" if pagato else "da pagare", "pagatoAt": iso_now() if pagato else None, "pagatoDa": u["id"] if pagato else None}})
@@ -1752,9 +1756,6 @@ async def estratto_pagato(eid: str, request: Request):
         pag = await db.orgs.find_one({"_id": e["orgId"]}) or {}
         await notify("org:" + e["rivenditoreOrgId"], f"💶 {pag.get('nome', '')} ha segnato come pagate le commissioni di {ES.mese_label(e['mese'])}: {ES.eur(e['totale'])}.", {"estrattoId": eid})
     return {"ok": True}
-
-
-_cron_runs: set = set()
 
 
 async def _cron_estratti():
@@ -1772,14 +1773,16 @@ async def cron_estratti(request: Request):
     auth = request.headers.get("authorization", "")
     if not WEBHOOK_CRON_SECRET or not auth.startswith("Bearer ") or not secrets.compare_digest(auth[7:], WEBHOOK_CRON_SECRET):
         raise HTTPException(401, "Non autorizzato")
-    try:
-        env = await request.json()
-    except Exception:
-        raise HTTPException(400, "Corpo non valido")
-    run_id = request.headers.get("x-webhook-id") or (env or {}).get("run_id") or ""
-    if run_id and (run_id in _cron_runs or not (await db.cron_runs.update_one({"_id": run_id}, {"$setOnInsert": {"at": iso_now()}}, upsert=True)).upserted_id):
+    raw = await request.body()
+    env = {}
+    if raw.strip():
+        try:
+            env = json.loads(raw)
+        except Exception:
+            raise HTTPException(400, "Corpo non valido")
+    run_id = request.headers.get("x-webhook-id") or (env.get("run_id") if isinstance(env, dict) else "") or ""
+    if run_id and not (await db.cron_runs.update_one({"_id": run_id}, {"$setOnInsert": {"at": iso_now()}}, upsert=True)).upserted_id:
         return {"ok": True, "duplicato": True}
-    _cron_runs.add(run_id)
     fire(_cron_estratti())
     return {"ok": True}
 
