@@ -648,13 +648,13 @@ function viewHome(){
   const next = list.slice(0,6);
   const cnt = f => applyFilters(list, f).length;
   return `
-  <div class="hero"><div class="wrap">
+  <div class="hero has-bg">${heroBg(list)}<div class="wrap">
     <span class="badge" style="background:rgba(255,255,255,.18);color:#fff">Viaggi di gruppo per tutte le età</span>
     <h1 style="margin-top:12px">Parti in gruppo, vicino o lontano, con chi organizza viaggi da sempre.</h1>
     <p>Ponti, festività, tour in pullman con partenza dalla tua città e viaggi all'estero. Agenzie e tour operator verificati, posto garantito solo quando il gruppo è confermato.</p>
     ${searchForm()}
     <div class="smart"><span>✨</span><input id="smartq" placeholder="Scrivi come parli: «un ponte al mare per famiglie sotto 500 euro»" onkeydown="if(event.key==='Enter')smartSearch()"><button class="btn pri sm" onclick="smartSearch()">Chiedi</button></div>
-  </div>${heroCarousel(list)}</div>
+  </div></div>
   <section class="block"><div class="wrap">
     <div class="sechead"><div><h2>Prossime partenze</h2><p class="muted">I gruppi in partenza più vicini a oggi</p></div><button class="btn" onclick="searchBy({})">Vedi tutte (${list.length})</button></div>
     ${next.length ? `<div class="grid g3">${next.map(tourCard).join('')}</div>` : `<div class="empty">Nessun tour pubblicato al momento. Accedi come organizzatore e crea il primo.</div>`}
@@ -709,13 +709,23 @@ const HERO_SLIDES = [
   {img:'https://images.unsplash.com/photo-1561956021-947f09ae0101', t:'Positano', s:'Tour di più giorni', f:{area:'italia'}},
   {img:'https://images.unsplash.com/photo-1604998103924-89e012e5265a', t:'Alto Adige', s:'Natura e masi', f:{tema:'montagna'}}
 ];
-function heroCarousel(list){
-  const tours = list.filter(t=>coverOf(t)).slice(0,10).map(t=>({img:cImg(coverOf(t),640), t:t.titolo, s:frange(t.dataInizio,t.dataFine)+' · da '+eur(fromPrice(t)), go:`go('tour','${t.id}')`}));
-  const stock = HERO_SLIDES.map(x=>({img:x.img+'?auto=format&fit=crop&w=640&h=440&q=70', t:x.t, s:x.s, go:`searchBy(${JSON.stringify(x.f).replace(/"/g,"'")})`}));
-  const slides = tours.concat(stock).slice(0, Math.max(8, tours.length));
-  const card = (x,i,dup) => `<button class="hc-card" ${dup?'aria-hidden="true" tabindex="-1"':`data-testid="hero-slide-${i}"`} onclick="${x.go}"><img src="${x.img}" alt="${dup?'':esc(x.t)}" loading="${i<4&&!dup?'eager':'lazy'}"><span class="hc-txt"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span></button>`;
-  return `<div class="hero-carousel" data-testid="hero-carousel"><div class="hc-track" style="--hc-n:${slides.length}">${slides.map((x,i)=>card(x,i)).join('')}${slides.map((x,i)=>card(x,i,true)).join('')}</div></div>`;
+let HB_I = 0;
+function heroBg(list){
+  const tours = list.filter(t=>coverOf(t)).slice(0,6).map(t=>({img:cImg(coverOf(t),1920), t:t.titolo, go:`go('tour','${t.id}')`}));
+  const stock = HERO_SLIDES.map(x=>({img:x.img+'?auto=format&fit=crop&w=1920&h=1000&q=72', t:x.t+' · '+x.s, go:`searchBy(${JSON.stringify(x.f).replace(/"/g,"'")})`}));
+  const slides = tours.concat(stock).slice(0, 8), cur = HB_I % slides.length;
+  return `<div class="hero-bg" data-testid="hero-bg" aria-hidden="true">${slides.map((x,i)=>`<div class="hb-slide ${i===cur?'on':''}" data-testid="hero-bg-slide-${i}" style="background-image:url('${x.img}')"></div>`).join('')}</div>
+  <div class="hb-caption" data-testid="hero-bg-caption">${slides.map((x,i)=>`<button class="hb-cap ${i===cur?'on':''}" onclick="${x.go}">📍 ${esc(x.t)}</button>`).join('')}<div class="hb-dots">${slides.map((x,i)=>`<span class="${i===cur?'on':''}" data-testid="hero-bg-dot-${i}" onclick="heroBgGo(${i})"></span>`).join('')}</div></div>`;
 }
+function heroBgGo(i){
+  const sl = document.querySelectorAll('.hero-bg .hb-slide'); if(!sl.length) return;
+  HB_I = (i + sl.length) % sl.length;
+  const set = sel => document.querySelectorAll(sel).forEach((e,k)=>e.classList.toggle('on', k===HB_I));
+  set('.hero-bg .hb-slide'); set('.hb-caption .hb-cap'); set('.hb-dots span');
+}
+setInterval(()=>{ if(!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) heroBgGo(HB_I+1); }, 6500);
+// precarica la foto successiva
+setInterval(()=>{ const sl = document.querySelectorAll('.hero-bg .hb-slide'); const n = sl[(HB_I+1)%(sl.length||1)]; if(n){ const u = (n.style.backgroundImage.match(/url\(["']?([^"')]+)/)||[])[1]; if(u) new Image().src = u; } }, 3000);
 function smartSearch(){ const q=val('smartq'); if(!q) return; const r=parseSmart(q); UI.filters=r.f; UI.smart={q, capiti:r.capiti}; go('cerca'); }
 
 /* ============ RICERCA ============ */

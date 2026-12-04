@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend-only test of the new OVIGO home hero carousel. Everything requested works: the carousel sits below the search form and the 'Scrivi come parli' box, inside .hero, with 8 slides (hero-slide-0..7) plus 8 aria-hidden copies for the loop. It animates (hcScroll, 40s, translateX changes over time) and pauses on hover (animation-play-state paused, transform frozen). All 16 images load once lazy-load is forced (0 broken). Clicking a destination slide opens #cerca with the right filter: Dolomiti -> {tema:montagna} (2 results), Roma -> {tema:citta} (3), Positano -> {area:italia} (11), Venezia e Burano -> {tipo:pullman} (0 results, see issues). To check tour-cover slides I added a fake media item in browser memory only, with no save and no upload. That slide comes first and reads 'Mercatini di Natale a Bolzano e Merano / 5–7 dicembre 2026 · da € 278'; clicking it opens the tour page (view=tour, param=t_bolzano_sud). At 1440/1024/820/390px there is no horizontal overflow (scrollWidth equals clientWidth). Cards are 260x172 on wider screens and 200x136 on phone. No JS errors. Prossime partenze and the rest of the home look unchanged.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Hero slide 'Venezia e Burano' (filter tipo:pullman)", "issue": "With the current published data this opens a search with 0 results ('0 partenze trovate'), so the user lands on an empty page. The other destination slides return results.", "affected_selectors": ["[data-testid='hero-slide-4']"]}
+    ],
+    "design_issues": [
+      {"screen": "Home hero carousel", "issues": [
+        "Destination filters are loose matches: 'Dolomiti' (tema montagna) shows 'Pellegrinaggio a Lourdes'. 'Laghi alpini' says 'Ponti e festività' but filters tema montagna. 'Positano' says 'Tour di più giorni' but filters area italia. The search chip shows the raw key 'montagna'.",
+        "Touch pause relies on CSS :active only. On iOS Safari :active often does not fire without a touchstart listener, so tap-and-hold may not pause the carousel (not verifiable in headless Chromium).",
+        "The carousel is full-bleed while the rest of the hero sits in .wrap. The edge mask fade makes this look intentional, which is fine."
+      ]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional: hide destination slides whose filter returns 0 tours (e.g. Venezia e Burano -> tipo pullman), or point them at a filter that has results",
+    "Optional: make each destination's subtitle match its filter (Laghi alpini, Positano) and consider using a keyword (q) filter for Dolomiti etc.",
+    "Optional: add an ontouchstart no-op or a JS pause toggle so the carousel reliably pauses on iOS"
+  ],
+  "critical_code_review_comments": [
+    "heroCarousel: slides = tours.concat(stock).slice(0, Math.max(8, tours.length)). With 8 or more tours that have covers, no destination slides appear, which is acceptable. With 10 covered tours the track holds 20 cards plus 20 duplicates and the duration grows (5s per slide), which is fine.",
+    "The keyframe offset calc(-50% - 8px) assumes a 16px gap. The phone gap is 12px, so the loop jumps by about 2px at the seam on mobile. Use calc(-50% - var(--gap)/2) with a gap variable."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100% of requested checks (only minor UX observations)"},
+  "seed_data_creation": "None. The cover photo was simulated in browser memory only (S.media, never persisted) and removed afterwards.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The carousel is in frontend/public/index.html (HERO_SLIDES, heroCarousel ~L702-718) and app-mobile.css (L99-112). To test tour slides without uploading, inject S.media[id]={tourId, where:'tour', img, createdAt} in the browser and call renderAll()."
+}
