@@ -1,0 +1,32 @@
+{
+  "summary": "Frontend retest of the reseller commission fixes; backend testing skipped as requested. All 5 requested items PASS. The fixes are now in index.html (checked on disk). End-to-end flow: stefania (o_sole) created a TEST_ tour with rivendibile:true and commRivendita 15 fisso. She proposed a 5% collab to o_sud through the UI. gennaro accepted it and sold 2 pax with 'Vendi a un cliente'. The booking was saved as commRivendita=5 / commRivenditaTipo='perc' and shows 'commissione € 6,90 (5%)' (totale €138 for this tour; the €5,10 in the brief depends on the price). After the collab was closed, that booking still shows € 6,90 (5%). A new sale of 3 pax was saved as 15/fisso and shows '€ 45 (€ 15 a persona)'. Contabilità 'Commissioni agenzie rete' = €51,90 (6,90 + 45), which is correct. The seed booking 'Puglia e Matera 2 pax da Viaggi del Sole' showed €72,20 (10%) before the collab, while the 5% collab was accepted, and after it was closed, in both orgs' views. No JS page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Collab proposal notification", "issues": ["Cosmetic: the fixed amount reads '€ 15 a persona' (eur() drops the decimals for whole numbers), not '€ 15,00 a persona' as written in the brief. This matches formatting elsewhere in the app, so it is not a bug."]}
+    ]
+  },
+  "passed_tests": [
+    "savePhoneBooking with an accepted collab stores the collab's value and type (5/perc), not the tour's 15/fisso",
+    "savePhoneBooking without a collab stores the tour's 15/fisso -> €15 x 3 pax = €45",
+    "proposeCollab notification: 'commissione di 5%' (perc) and 'commissione di € 15 a persona' (fisso). The values are read before save, so they are not the reset default 10",
+    "commBooking: past bookings keep their stored commission after the collab is closed. The seed Puglia booking stays €72,20 (10%) whether a collab exists or not",
+    "Rete table 'Tua commissione' switches from '5% (€ 3,45 a pax) accordo' to '€ 15 a persona' when the collab closes",
+    "Contabilità 'Commissioni agenzie rete' adds perc and fisso bookings correctly (€51,90)",
+    "Tour editor at 390px: .ed-layout computes to a single column of 354px, both children are 354px, no horizontal overflow (scrollWidth 390). At 1920px it is '1302px 300px'",
+    "Markup regression: ric-quota and ric-quota-tipo (perc:% / fisso:€). Switching the type updates UI.draft.quota.markupTipo"
+  ],
+  "test_report_links": ["/app/tests/cleanup_iter10.py"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "Optional: the sale notification (line 1622) recomputes commFor() instead of using the value just stored on the booking. The result is the same at sale time, but reusing the stored value would be more robust."
+  ],
+  "updated_files": ["/app/tests/cleanup_iter10.py (cleanup helper only)"],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100% (5/5)"},
+  "seed_data_creation": "Temporary data, all deleted by id through admin DELETE /api/doc: tour t_TEST_comm1796401614601, bookings bmx9782c9ypc5 and bmx978rvpvkg6, collabs clmx9753ds4zr2 and clmx977ybnr2d8, client users umx97828t52ah and umx978rtmtukp (test_comm_client*@example.com), and 8 notifications. Mongo checked afterwards: 0 left. Seed booking b2_puglia_50 is untouched. I did not run DELETE /api/admin/demo and uploaded no photos.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "The login session does not persist across browser_automation calls, so log in each time: openAuth('login'), fill #lg_mail/#lg_pw, doLogin(). Orgs: stefania=o_sole, gennaro@toursud.demo=o_sud. In the collab dropdown, gennaro can only pick o_sole. Create a test tour quickly by cloning S.tours['t_orvieto'] with save('tours', ...) using a future date, rivendibile:true and commRivendita/commRivenditaTipo. Clean up with admin@ovigo.it through DELETE /api/doc/{c}/{id} (see /app/tests/cleanup_iter10.py)."
+}

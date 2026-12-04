@@ -29,6 +29,9 @@
 - CLOUDINARY_URL configurato (tollerato anche il prefisso «CLOUDINARY_URL=»): tutte le foto vanno su Cloudinary (cartella ovigo/<agenzia>), POST /api/foto risponde 409
 - Migrazione automatica all'avvio (e POST /api/admin/migra-foto) delle foto caricate prima sull'archivio di riserva, solo quelle usate
 - Catalogo foto: ogni caricamento entra nel catalogo dell'agenzia; admin vede tutte le agenzie con badge e filtro per agenzia
+## Done (2026-06, iteration 8-10) – Ricarichi e commissioni in % o €
+- Ogni ricarico dell'editor (quota a persona, pullman, camere/cabine, servizi) ha selettore % / € (vendX, ricInp, vtCell); € = sommati al netto (pullman/servizi di gruppo: al totale, poi divisi)
+- Commissione alle agenzie che vendono (tour, collaborazioni, pullman condiviso): % sul prezzo o € a persona (commOf/commTxt/commAmt); la regola viene fissata sulla prenotazione al momento della vendita
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy
