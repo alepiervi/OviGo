@@ -1291,6 +1291,7 @@ function viewCrm(){
   else if(sub==='notifiche') main = notifList('org:'+o.id);
   else if(sub==='azienda') main = crmCompany(o);
   else if(sub==='rete') main = crmNetwork(o);
+  else if(sub==='estratti') main = estrattiPagina(o);
   else if(sub==='proposte') main = crmProposte(o);
   else if(sub==='imprevisti') main = crmImprevisti(o);
   else if(sub==='contabilita') main = crmConti(o);
@@ -1335,6 +1336,7 @@ function viewCrm(){
     ${sideLink('pool','Pullman condiviso tra agenzie', Object.values(S.pool).filter(p=>p.toOrgId===o.id&&p.stato==='proposta').length)}
     <a onclick="go('guide','agenzia')">📘 Guide e video</a>
     ${sideLink('collab','Collaborazioni tra agenzie', Object.values(S.collab).filter(c=>c.toOrgId===o.id&&c.stato==='proposta').length)}
+    ${sideLink('estratti','🧾 Estratti conto agenzie')}
     <a onclick="go('home')">← Sito OVIGO</a>
   </aside><div class="main">${verifyBanner(u)}${!o.verificato?`<div class="notice" style="margin-bottom:16px"><b>Azienda in verifica.</b> I tuoi tour pubblicati diventano visibili sul sito dopo che il super admin ha verificato licenza, polizza e partita IVA.</div>`:''}${main}</div></div>`;
 }
@@ -4482,6 +4484,50 @@ async function adminDemoDelete(){
   catch(e){ toast('Eliminazione non riuscita: '+e.message); }
 }
 ADMIN_SECTIONS.demo = ['Dati di prova', adminDemo];
+
+/* ---------- Estratti conto mensili delle commissioni alle agenzie che vendono ---------- */
+const ES_CACHE = {};
+function esMesi(){ const out = [], d = new Date(); for(let i=0;i<13;i++){ const x = new Date(d.getFullYear(), d.getMonth()-i, 1); out.push(x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')); } return out; }
+function esMeseLbl(m){ const [y,mm] = m.split('-'); return MESI_LUNGHI[+mm-1]+' '+y; }
+const MESI_LUNGHI = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+function esLoad(m, force){
+  const c = ES_CACHE[m]; if(!force && c && (c.loading || Date.now()-(c._at||0) < 30000)) return;
+  ES_CACHE[m] = Object.assign({}, c||{}, {loading:!c});
+  api('GET','/estratti?mese='+m).then(j=>{ ES_CACHE[m] = {list:j, _at:Date.now()}; renderAll(); }).catch(e=>{ ES_CACHE[m] = {errore:e.message, _at:Date.now()}; renderAll(); });
+}
+function estrattiPagina(o){
+  const admin = me().ruolo==='admin', mesi = esMesi(), m = UI.esMese || mesi[1]; esLoad(m);
+  const c = ES_CACHE[m] || {}, list = c.list || [], myId = o && o.id;
+  const corrente = m === mesi[0];
+  const riga = e => { const pag = S.orgs[e.orgId]||{}, ven = S.orgs[e.rivenditoreOrgId]||{}, devo = admin || e.orgId===myId;
+    return `<tr data-testid="estratto-row-${e.id}"><td><b>${esc(admin?pag.nome||e.orgId:(e.orgId===myId?ven.nome:pag.nome)||'')}</b>${admin?`<div class="tiny muted">→ a ${esc(ven.nome||e.rivenditoreOrgId)}</div>`:''}</td><td class="num">${e.vendite}</td><td class="num">${e.pax}</td><td class="num">${eur(e.venduto)}</td><td class="num"><b>${eur(e.totale)}</b></td>
+    <td><span class="badge ${e.stato==='pagato'?'green':'amber'}" data-testid="estratto-stato-${e.id}">${e.stato==='pagato'?'Pagato'+(e.pagatoAt?' il '+fdate(e.pagatoAt.slice(0,10)):''):'Da pagare'}</span></td>
+    <td class="num" style="white-space:nowrap"><button class="btn sm" data-testid="estratto-pdf-${e.id}" onclick="esPdf('${e.id}')">⬇ PDF</button> ${devo?`<button class="btn sm ${e.stato==='pagato'?'ghost':'pri'}" data-testid="estratto-pagato-${e.id}" onclick="esPagato('${e.id}',${e.stato!=='pagato'})">${e.stato==='pagato'?'Annulla pagamento':'Segna pagato'}</button>`:''}</td></tr>`; };
+  const tab = (titolo, rows, vuoto, tid) => `<h3 style="margin-top:20px">${titolo}</h3>${rows.length?`<div class="card" style="overflow-x:auto"><table data-testid="${tid}"><tr><th>Agenzia</th><th class="num">Vendite</th><th class="num">Pax</th><th class="num">Venduto</th><th class="num">Commissioni</th><th>Stato</th><th></th></tr>${rows.map(riga).join('')}<tr><td><b>Totale</b></td><td></td><td class="num">${rows.reduce((s,e)=>s+e.pax,0)}</td><td class="num">${eur(rows.reduce((s,e)=>s+e.venduto,0))}</td><td class="num"><b>${eur(rows.reduce((s,e)=>s+e.totale,0))}</b></td><td colspan="2" class="small muted">da pagare ${eur(rows.filter(e=>e.stato!=='pagato').reduce((s,e)=>s+e.totale,0))}</td></tr></table></div>`:`<div class="empty small">${vuoto}</div>`}`;
+  const body = c.loading ? '<p class="small muted">Caricamento…</p>' : c.errore ? `<div class="notice">${esc(c.errore)}</div>`
+    : admin ? tab('Commissioni tra agenzie', list, 'Nessuna vendita tra agenzie in questo mese.', 'estratti-admin')
+    : tab('Da pagare alle agenzie che hanno venduto i tuoi viaggi', list.filter(e=>e.orgId===myId), 'Nessuna commissione da pagare in questo mese.', 'estratti-da-pagare')
+      + tab('Da ricevere per i viaggi che hai venduto', list.filter(e=>e.rivenditoreOrgId===myId), 'Nessuna commissione da ricevere in questo mese.', 'estratti-da-ricevere');
+  return `<h2>🧾 Estratti conto agenzie</h2><p class="small muted">Ogni 1° del mese OVIGO prepara in automatico l'estratto conto del mese precedente per ogni coppia di agenzie: le vendite fatte dalla rete, la regola di commissione concordata (% o € a persona) e l'importo da pagare. Le agenzie ricevono una notifica e possono scaricare il PDF.</p>
+  <div class="row" style="margin:14px 0;gap:10px;flex-wrap:wrap"><select data-testid="estratti-mese" style="max-width:240px" onchange="UI.esMese=this.value;renderAll()">${mesi.map(x=>`<option value="${x}" ${x===m?'selected':''}>${esMeseLbl(x)}${x===mesi[0]?' (in corso)':''}</option>`).join('')}</select>
+  <button class="btn" data-testid="estratti-genera-btn" onclick="esGenera('${m}')">↻ ${corrente?'Calcola il mese in corso':'Ricalcola il mese'}</button></div>
+  ${corrente?'<div class="notice small">Mese in corso: gli importi sono provvisori e si aggiornano a ogni ricalcolo fino alla chiusura del mese.</div>':''}
+  ${body}`;
+}
+async function esGenera(m){ try{ const j = await api('POST','/estratti/genera',{mese:m}); toast(j.estratti ? `Estratti aggiornati: ${j.estratti}` : 'Nessuna vendita tra agenzie in questo mese'); esLoad(m, true); }catch(e){ toast(e.message); } }
+async function esPagato(id, pagato){
+  if(pagato && !confirm('Confermi di aver pagato queste commissioni? L\'agenzia riceverà una notifica.')) return;
+  try{ await api('POST','/estratti/'+id+'/pagato',{pagato}); toast(pagato?'Segnato come pagato':'Pagamento annullato'); esLoad(UI.esMese||esMesi()[1], true); }catch(e){ toast(e.message); }
+}
+async function esPdf(id){
+  try{
+    const r = await fetch(API+'/estratti/'+encodeURIComponent(id)+'/pdf', {headers:{Authorization:'Bearer '+TOKEN}});
+    if(!r.ok){ let j=null; try{ j = await r.json(); }catch(e){} throw new Error((j&&j.detail)||'Download non riuscito'); }
+    const blob = await r.blob(), a = document.createElement('a'), cd = r.headers.get('content-disposition')||'', nm = (cd.match(/filename="([^"]+)"/)||[])[1] || 'estratto-conto.pdf';
+    a.href = URL.createObjectURL(blob); a.download = nm; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }catch(e){ toast(e.message); }
+}
+ADMIN_SECTIONS.estratti = ['🧾 Estratti conto agenzie', ()=>estrattiPagina(null)];
 
 /* ---------- Organizzatore: notifica sul telefono a tutto il gruppo ---------- */
 const GP_INFO = {};

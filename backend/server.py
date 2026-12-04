@@ -1667,6 +1667,123 @@ async def migra_foto(request: Request):
     return {"spostate": await migra_foto_su_cloudinary(), "inAttesa": await db.foto_store.count_documents({"migrata": {"$ne": True}, "is_deleted": {"$ne": True}})}
 
 
+# ------------------------------------------------------------------ estratti conto mensili delle commissioni alle agenzie
+import sys  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import estratti as ES  # noqa: E402
+
+WEBHOOK_CRON_SECRET = os.environ.get("WEBHOOK_CRON_SECRET", "")
+
+
+def _mese_ok(m: str) -> str:
+    if not re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])", m or ""):
+        raise HTTPException(400, "Mese non valido (formato AAAA-MM)")
+    return m
+
+
+def _estratto_visibile(u: dict, e: dict) -> bool:
+    return u.get("ruolo") == "admin" or (u.get("ruolo") == "organizzatore" and u.get("orgId") in (e.get("orgId"), e.get("rivenditoreOrgId")))
+
+
+async def _need_org_or_admin(request: Request) -> dict:
+    u = await need_user(request)
+    if u.get("ruolo") not in ("admin", "organizzatore") or (u.get("ruolo") == "organizzatore" and not u.get("orgId")):
+        deny()
+    return u
+
+
+@app.get("/api/estratti")
+async def estratti_list(request: Request, mese: str = ""):
+    u = await _need_org_or_admin(request)
+    q = {"stato": {"$ne": "annullato"}}
+    if mese:
+        q["mese"] = _mese_ok(mese)
+    if u.get("ruolo") != "admin":
+        q["$or"] = [{"orgId": u["orgId"]}, {"rivenditoreOrgId": u["orgId"]}]
+    out = []
+    async for e in db.estratti.find(q, {"righe": 0}).sort([("mese", -1), ("totale", -1)]):
+        e["id"] = e.pop("_id")
+        out.append(e)
+    return out
+
+
+@app.get("/api/estratti/{eid}")
+async def estratto_get(eid: str, request: Request):
+    u = await _need_org_or_admin(request)
+    e = await db.estratti.find_one({"_id": eid})
+    if not e or not _estratto_visibile(u, e):
+        raise HTTPException(404, "Estratto non trovato")
+    e["id"] = e.pop("_id")
+    return e
+
+
+@app.post("/api/estratti/genera")
+async def estratti_genera(request: Request):
+    u = await _need_org_or_admin(request)
+    body = await json_obj(request)
+    mese = _mese_ok(str(body.get("mese", "")))
+    ids = await ES.genera(db, mese, None if u.get("ruolo") == "admin" else u["orgId"], None, iso_now)
+    return {"ok": True, "mese": mese, "estratti": len(ids)}
+
+
+@app.get("/api/estratti/{eid}/pdf")
+async def estratto_pdf(eid: str, request: Request):
+    u = await _need_org_or_admin(request)
+    e = await db.estratti.find_one({"_id": eid})
+    if not e or not _estratto_visibile(u, e):
+        raise HTTPException(404, "Estratto non trovato")
+    pag = await db.orgs.find_one({"_id": e["orgId"]}) or {}
+    ven = await db.orgs.find_one({"_id": e["rivenditoreOrgId"]}) or {}
+    data = await asyncio.to_thread(ES.pdf, e, pag, ven)
+    nome = re.sub(r"[^A-Za-z0-9]+", "-", f"estratto-{e['mese']}-{ven.get('nome', 'agenzia')}").strip("-").lower()
+    return Response(content=data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{nome}.pdf"'})
+
+
+@app.post("/api/estratti/{eid}/pagato")
+async def estratto_pagato(eid: str, request: Request):
+    u = await _need_org_or_admin(request)
+    e = await db.estratti.find_one({"_id": eid})
+    if not e or not (u.get("ruolo") == "admin" or u.get("orgId") == e.get("orgId")):
+        deny()
+    body = await json_obj(request)
+    pagato = bool(body.get("pagato", True))
+    await db.estratti.update_one({"_id": eid}, {"$set": {"stato": "pagato" if pagato else "da pagare", "pagatoAt": iso_now() if pagato else None, "pagatoDa": u["id"] if pagato else None}})
+    if pagato:
+        pag = await db.orgs.find_one({"_id": e["orgId"]}) or {}
+        await notify("org:" + e["rivenditoreOrgId"], f"💶 {pag.get('nome', '')} ha segnato come pagate le commissioni di {ES.mese_label(e['mese'])}: {ES.eur(e['totale'])}.", {"estrattoId": eid})
+    return {"ok": True}
+
+
+_cron_runs: set = set()
+
+
+async def _cron_estratti():
+    mese = ES.mese_precedente()
+    try:
+        n = await ES.genera(db, mese, None, notify, iso_now)
+        log.info("Estratti conto %s generati: %d", mese, len(n))
+    except Exception as e:
+        log.warning("estratti conto %s: %s", mese, e)
+
+
+@app.post("/api/cron/estratti")
+async def cron_estratti(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    auth = request.headers.get("authorization", "")
+    if not WEBHOOK_CRON_SECRET or not auth.startswith("Bearer ") or not secrets.compare_digest(auth[7:], WEBHOOK_CRON_SECRET):
+        raise HTTPException(401, "Non autorizzato")
+    try:
+        env = await request.json()
+    except Exception:
+        raise HTTPException(400, "Corpo non valido")
+    run_id = request.headers.get("x-webhook-id") or (env or {}).get("run_id") or ""
+    if run_id and (run_id in _cron_runs or not (await db.cron_runs.update_one({"_id": run_id}, {"$setOnInsert": {"at": iso_now()}}, upsert=True)).upserted_id):
+        return {"ok": True, "duplicato": True}
+    _cron_runs.add(run_id)
+    fire(_cron_estratti())
+    return {"ok": True}
+
+
 # ------------------------------------------------------------------ notifica a tutto il gruppo di un viaggio
 async def group_recipients(tid: str) -> set:
     ids = set()
