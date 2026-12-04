@@ -1,0 +1,39 @@
+{
+  "summary": "Retest of the iteration 8 commission fixes. NONE of the 4 fixes are in the code. frontend/public/index.html on disk and the served page (checked with curl and by reading the live function sources in the browser) are the same as in iteration 8. git: the last change to index.html was commit ef0080c (16:16, the iteration 8 work). Only app-mobile.css changed after that (2 lines in ffc984a), and those lines do not touch the editor grid. The edits seem not to have been saved. The markup regression passes (ric-quota and ric-quota-tipo exist, options perc:% / fisso:€). No JS page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "savePhoneBooking (index.html line 1621)", "issue": "NOT FIXED. The booking object still ends with `commRivendita: UI.rivendita ? (+t.commRivendita||0) : 0` AFTER the `...commFor(UI.rivendita,t)` spread. The tour value overwrites the collab value, and the collab type is kept (live savePhoneBooking.toString() still contains this key). Iteration 8 repro still applies: tour €15 fisso + collab 5% -> saved 15/perc -> €15,30 (15%) instead of €5,10 (5%).", "selector": "Prenotazione telefonica 'Registra'", "priority": "HIGH"},
+      {"component": "proposeCollab (index.html line 2835)", "issue": "NOT FIXED. It still reads val('cl_c') after `await save` and builds 'commissione del ${val('cl_c')}%' (always '%', and the value has already been reset to the default 10).", "selector": "#cl_c / #cl_ct", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Older reseller bookings without a stored commission", "issue": "NOT FIXED. commBooking (line 421) still falls back to the live commFor(b.rivenditoreOrgId,t), so a new or deleted collab still changes past bookings (seed 'Puglia e Matera 2 pax da Viaggi del Sole'). The requested fix is to fall back to commOf(t.commRivendita, t.commRivenditaTipo).", "affected_selectors": ["Rete 'Venduti da te per altri' / 'I tuoi tour venduti dalla rete'", "Contabilità 'Commissioni agenzie rete'"]}
+    ],
+    "design_issues": [
+      {"screen": "Tour editor at 390px", "issues": ["NOT FIXED. Line 1468 still uses an inline style grid-template-columns:1fr 300px and has no .ed-layout class. app-mobile.css has no matching rule. Measured in the browser: computed columns '32px 300px', main column 32px wide, so the Quote text wraps one word per line (screenshot taken)."]}
+    ]
+  },
+  "passed_tests": [
+    "Markup regression: ric-quota input and ric-quota-tipo select exist in the editor (Quote tab) with the options perc '%' and fisso '€'. The full markup flows passed in iteration 8 and that code has not changed",
+    "No page errors after loading, logging in as stefania and opening the editor"
+  ],
+  "test_report_links": [],
+  "action_items": [
+    "Apply and SAVE the fixes in /app/frontend/public/index.html (they are not on disk):",
+    "HIGH line 1621: delete the trailing `commRivendita: UI.rivendita ? (+t.commRivendita||0) : 0,` key in savePhoneBooking (and in the notification you could use the stored commission)",
+    "MEDIUM line 2835: `const cv=+val('cl_c')||0, ct=val('cl_ct')||'perc';` before save, use them in the object, and build the notification text as 'commissione di '+commTxt(commOf(cv,ct))",
+    "line 421: commBooking fallback -> commOf(t.commRivendita, t.commRivenditaTipo) instead of commFor(...)",
+    "line 1468: replace the inline grid with class 'ed-layout' and add `.ed-layout{display:grid;grid-template-columns:1fr 300px;gap:22px;align-items:start}` plus a narrow-screen media query `@media(max-width:900px){.ed-layout{grid-template-columns:1fr}}` in app-mobile.css",
+    "Check with grep that the changes are there before you ask for a retest"
+  ],
+  "critical_code_review_comments": [
+    "The workspace does not have the claimed changes. Make sure the edit tool calls actually succeeded."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "0% of the requested fixes (0/4); the markup regression passes"},
+  "seed_data_creation": "None. I created no collabs, bookings or tours, so there is nothing to clean up.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Same helpers as iteration 8: openAuth('login'), #lg_mail/#lg_pw, doLogin(); newTour(); UI.draft.tipo='pullman'; UI.etab='quote'; renderAll(). Quick checks: savePhoneBooking.toString() must NOT contain \"commRivendita: UI.rivendita ? (+t.commRivendita||0) : 0\"; proposeCollab.toString() must not contain 'commissione del'; the editor grid at 390px must compute to a single column. After that, run the end-to-end repro from iteration 8 (tour €15 fisso, collab 5% accepted, sell as gennaro).",
+  "rca of the issue": "The fixes were never saved to the file. git shows no change to index.html after the iteration 8 checkpoint, and the served JS matches the old code."
+}
