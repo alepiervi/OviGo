@@ -32,6 +32,10 @@
 ## Done (2026-06, iteration 8-10) – Ricarichi e commissioni in % o €
 - Ogni ricarico dell'editor (quota a persona, pullman, camere/cabine, servizi) ha selettore % / € (vendX, ricInp, vtCell); € = sommati al netto (pullman/servizi di gruppo: al totale, poi divisi)
 - Commissione alle agenzie che vendono (tour, collaborazioni, pullman condiviso): % sul prezzo o € a persona (commOf/commTxt/commAmt); la regola viene fissata sulla prenotazione al momento della vendita
+## Done (2026-12, iteration 11-12) – Estratti conto agenzie
+- backend/estratti.py: estratto per coppia (agenzia che paga → agenzia che ha venduto) e mese, regola salvata sulla vendita (% o € a persona), PDF con reportlab (IBAN beneficiario, righe, totali)
+- API /api/estratti (lista, dettaglio, genera, pdf, pagato) + cron .emergent/crons.yml «estratti-mensili» il 1° del mese alle 05:00 UTC → /api/cron/estratti (Bearer WEBHOOK_CRON_SECRET), notifica entrambe le agenzie
+- CRM «🧾 Estratti conto agenzie» (da pagare / da ricevere, segna pagato) + sezione admin
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy

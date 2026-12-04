@@ -102,9 +102,10 @@ class TestPdf:
 # --- pagato flow
 class TestPagato:
     def test_beneficiary_and_unrelated_403(self):
-        for who in [SOLE, CAM]:
+        # beneficiary -> 403, unrelated agency -> 404 (statement not visible)
+        for who, code in [(SOLE, 403), (CAM, 404)]:
             r = requests.post(f"{BASE_URL}/api/estratti/{NOV_ID}/pagato", json={"pagato": True}, headers=H(who), timeout=30)
-            assert r.status_code == 403, who
+            assert r.status_code == code, who
 
     def test_payer_marks_paid_then_reset(self):
         try:
