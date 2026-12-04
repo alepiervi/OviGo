@@ -704,7 +704,7 @@ const HERO_SLIDES = [
   {img:'https://images.unsplash.com/photo-1612698093158-e07ac200d44e', t:'Costiera Amalfitana', s:'Mare e borghi', f:{tema:'mare'}},
   {img:'https://images.unsplash.com/photo-1518098268026-4e89f1a2cd8e', t:'Toscana', s:'Colline e cantine', f:{tema:'campagna'}},
   {img:'https://images.unsplash.com/photo-1552832230-c0197dd311b5', t:'Roma', s:'Città d\'arte', f:{tema:'citta'}},
-  {img:'https://images.unsplash.com/photo-1491900177661-4e1cd2d7cce2', t:'Venezia e Burano', s:'Gite di un giorno', f:{tipo:'pullman'}},
+  {img:'https://images.unsplash.com/photo-1491900177661-4e1cd2d7cce2', t:'Venezia e Burano', s:'Città d\'arte e laguna', f:{tema:'citta'}},
   {img:'https://images.unsplash.com/photo-1501786223405-6d024d7c3b8d', t:'Laghi alpini', s:'Ponti e festività', f:{tema:'montagna'}},
   {img:'https://images.unsplash.com/photo-1561956021-947f09ae0101', t:'Positano', s:'Tour di più giorni', f:{area:'italia'}},
   {img:'https://images.unsplash.com/photo-1604998103924-89e012e5265a', t:'Alto Adige', s:'Natura e masi', f:{tema:'montagna'}}
@@ -715,13 +715,13 @@ function heroBg(list){
   const stock = HERO_SLIDES.map(x=>({img:x.img+'?auto=format&fit=crop&w=1920&h=1000&q=72', t:x.t+' · '+x.s, go:`searchBy(${JSON.stringify(x.f).replace(/"/g,"'")})`}));
   const slides = tours.concat(stock).slice(0, 8), cur = HB_I % slides.length;
   return `<div class="hero-bg" data-testid="hero-bg" aria-hidden="true">${slides.map((x,i)=>`<div class="hb-slide ${i===cur?'on':''}" data-testid="hero-bg-slide-${i}" style="background-image:url('${x.img}')"></div>`).join('')}</div>
-  <div class="hb-caption" data-testid="hero-bg-caption">${slides.map((x,i)=>`<button class="hb-cap ${i===cur?'on':''}" onclick="${x.go}">📍 ${esc(x.t)}</button>`).join('')}<div class="hb-dots">${slides.map((x,i)=>`<span class="${i===cur?'on':''}" data-testid="hero-bg-dot-${i}" onclick="heroBgGo(${i})"></span>`).join('')}</div></div>`;
+  <div class="hb-caption" data-testid="hero-bg-caption">${slides.map((x,i)=>`<button class="hb-cap ${i===cur?'on':''}" onclick="${x.go}">📍 ${esc(x.t)}</button>`).join('')}<div class="hb-dots">${slides.map((x,i)=>`<button class="${i===cur?'on':''}" data-testid="hero-bg-dot-${i}" aria-label="Foto ${i+1}" onclick="heroBgGo(${i})"></button>`).join('')}</div></div>`;
 }
 function heroBgGo(i){
   const sl = document.querySelectorAll('.hero-bg .hb-slide'); if(!sl.length) return;
   HB_I = (i + sl.length) % sl.length;
   const set = sel => document.querySelectorAll(sel).forEach((e,k)=>e.classList.toggle('on', k===HB_I));
-  set('.hero-bg .hb-slide'); set('.hb-caption .hb-cap'); set('.hb-dots span');
+  set('.hero-bg .hb-slide'); set('.hb-caption .hb-cap'); set('.hb-dots button');
 }
 setInterval(()=>{ if(!document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches) heroBgGo(HB_I+1); }, 6500);
 // precarica la foto successiva

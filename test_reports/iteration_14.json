@@ -1,0 +1,31 @@
+{
+  "summary": "Frontend-only test of the new OVIGO hero background slideshow. Everything requested works. .hero.has-bg has hero-bg with 8 slides (hero-bg-slide-0..7) and exactly one has 'on'. It auto-advances after about 6.5s (0 to 1 after a 7s wait; opacity crossfading, scale moving toward 1.1). The old card strip is gone (0 hero-slide/hero-carousel nodes). All 8 Unsplash images load (naturalWidth 1920 each, 0 failed requests, 0 HTTP errors). The caption shows '📍 Dolomiti · Montagna in gruppo' etc. for the current slide. Clicking it opens #cerca with {tema:montagna} (2 results). Dot 4 jumps to slide 4 and moves the caption and active dot with it. setLang('en') and renderAll() keep slide 4 (no jump to the first slide). For tour covers I added a media item in browser memory only (no upload, removed afterwards): the tour slide comes first ('Mercatini di Natale a Bolzano e Merano') and clicking it opens #tour-t_bolzano_sud. Readability: the dark overlay keeps the h1, paragraph, search box and smart box readable, and elementFromPoint confirms the h1 and #smartq are not covered. Responsive 1440/1024/820/390: no horizontal overflow, the caption is centred on phone (center 195 at 390px) and sits below the smart box with no overlap. Reduced motion: no auto-advance, transform none, dots still work. No JS errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Hero caption 'Venezia e Burano · Gite di un giorno'", "issue": "Its filter {tipo:'pullman'} returns 0 tours in demo data, so clicking it opens an empty search (carried over from iteration 13).", "selector": "[data-testid=hero-bg-caption] .hb-cap", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Home hero (EN)", "issues": ["Caption text (place · subtitle) stays in Italian after switching to EN, e.g. 'Venezia e Burano · Gite di un giorno'."]},
+      {"screen": "Home hero", "issues": ["The caption/dots are anchored 24px from the viewport edge rather than aligned to the .wrap container. On wide screens (1440+) they sit far right of the search box. Cosmetic only.", "Dots are <span> with onclick: not focusable by keyboard and no aria-label. The caption buttons are outside the aria-hidden hero-bg, which is fine."]},
+      {"screen": "Header around 1568px (pre-existing, not part of this change)", "issues": ["The nav item 'Diventa organizzatore' is cut off ('Diventa orga') next to the IT/EN switch."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional: point the Venezia slide at a filter with results (e.g. q:'Venezia' or area:'italia'), or add a pullman tour.",
+    "Optional: translate the HERO_SLIDES subtitles for EN.",
+    "Optional: make the dots <button>s with aria-label='Slide N'."
+  ],
+  "critical_code_review_comments": [
+    "heroBg/heroBgGo is clean. HB_I survives re-render because of the modulo. The preload interval runs on every page, which is harmless.",
+    "The two setIntervals run globally even when not on home. heroBgGo returns early, so this is fine."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100%"},
+  "seed_data_creation": "None. The tour-cover test used an in-memory S.media['TEST_m'] entry that was deleted, with no save and no upload.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The hero background slideshow is in index.html ~L700-728 (HERO_SLIDES, heroBg, heroBgGo, HB_I) and app-mobile.css L100-117. To test tour-cover slides, inject S.media[id]={tourId, where:'tour', img, createdAt} in the browser, then set HB_I=0 and call renderAll()."
+}

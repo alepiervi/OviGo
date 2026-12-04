@@ -36,6 +36,8 @@
 - backend/estratti.py: estratto per coppia (agenzia che paga → agenzia che ha venduto) e mese, regola salvata sulla vendita (% o € a persona), PDF con reportlab (IBAN beneficiario, righe, totali)
 - API /api/estratti (lista, dettaglio, genera, pdf, pagato) + cron .emergent/crons.yml «estratti-mensili» il 1° del mese alle 05:00 UTC → /api/cron/estratti (Bearer WEBHOOK_CRON_SECRET), notifica entrambe le agenzie
 - CRM «🧾 Estratti conto agenzie» (da pagare / da ricevere, segna pagato) + sezione admin
+## Done (2026-12, iteration 13-14) – Sfondo della hero a foto
+- Home: sfondo della hero con foto a tutto schermo in dissolvenza e zoom lento (heroBg/heroBgGo, HERO_SLIDES), copertine dei viaggi pubblicati per prime, didascalia cliccabile e pallini; overlay scuro per leggibilità
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy
