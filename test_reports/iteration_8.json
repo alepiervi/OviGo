@@ -1,0 +1,50 @@
+{
+  "summary": "Frontend-only test of the % / € choice for markups (Ricarico) and commissions to reseller agencies (OVIGO SPA). Markup fields in the tour editor all work: the [% | €] selector, live prices, help text, saving and the public price. The commission to reselling agencies works when it comes from the tour setting. One HIGH bug: when an agency collaboration (accordo) exists, the booking stores the tour's commission value with the collaboration's type, so the commission comes out wrong. One minor bug: the collaboration-proposal notification shows the wrong number and always adds '%'. No JS errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "savePhoneBooking (index.html ~line 1621)", "issue": "The booking object first spreads {commRivendita:c.v, commRivenditaTipo:c.tipo} from commFor(UI.rivendita,t), then a later key `commRivendita: UI.rivendita ? (+t.commRivendita||0) : 0` OVERWRITES it with the tour's value. With an accepted collaboration this mixes the tour's value with the collaboration's type. Reproduced: tour €15 a persona, collab 5% -> Rete showed 'Tua commissione 5%' but the booking saved commRivendita=15, tipo=perc -> 'commissione € 15,30 (15%)' instead of €5,10 (5%). The wrong amount also reaches 'Venduti da te per altri', 'I tuoi tour venduti dalla rete' and Contabilità 'Commissioni agenzie rete' (€45,30 instead of €35,10). Fix: remove the trailing commRivendita key (or put the spread after it).", "selector": "button:has-text('Registra') in Prenotazione telefonica modal", "priority": "HIGH"},
+      {"component": "proposeCollab (~line 2835)", "issue": "The notification text is '...commissione del ${val('cl_c')}%'. (a) It always adds '%', even for '€ a persona'; it should use commTxt(commOf(...)). (b) val('cl_c') is read AFTER await save(), which re-renders the form back to the default 10. Reproduced: proposed 5% and the notification said 'commissione del 10%'. Read the values into constants before save.", "selector": "#cl_c / #cl_ct", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Older reseller bookings without a stored commRivendita", "issue": "commBooking() falls back to the live commFor(). Creating or accepting a collaboration therefore changes the commission on bookings that already exist: the seed booking 'Puglia e Matera 2 pax da Viaggi del Sole' went from €72,20 (10%) to €36,10 (5%) while the test collab was active. It went back once the collab was deleted. Consider storing the commission on old bookings, or accept this behaviour knowingly.", "affected_selectors": ["Rete page 'Venduti da te per altri'"]}
+    ],
+    "design_issues": [
+      {"screen": "Tour editor on mobile (390px), all tabs (not caused by this change)", "issues": ["The editor wrapper has inline style grid-template-columns:1fr 300px (index.html ~line 1468), so on mobile the main column shrinks to about 38px (Quote tab) and the text wraps one word per line. The .vt % / € control is unusable there. It needs a media query to stack the Riepilogo below the editor on narrow screens."]}
+    ]
+  },
+  "passed_tests": [
+    "ric-quota: netto 40 + 15% = €46; switching to € gives €55 live; help text switches between '% aggiunta al netto' and '€ aggiunti al netto a persona'",
+    "ric-mezzo: netto 1000, 50 seats, 10% = €22 per seat; €100 fixed = (1100/50) = €22; busbox and help text update",
+    "ric-servizi-N: per person netto 20 + €5 = 25 (included in the €102 total); group cost 500 + €50 over 50 seats = 11; help text switches between 'a persona' and 'totale gruppo'",
+    "ric-camera-doppia (Pullman+hotel): netto 300 + €50 = €350 (#vp_doppia, personPrice); the % rows are unchanged",
+    "Crociera cabins: ric-camera-int_singola etc. are rendered; 500 + €80 = €580",
+    "Salva bozza, reload and reopen keep markupTipo 'fisso' on quota, mezzo and servizi; adult quota €102 after reopening; the public tour page shows €102; the booking total for 2 pax is €204",
+    "comm-rivendita / comm-rivendita-tipo with the options '% sul prezzo' and '€ a persona'; help text switches; values are saved",
+    "Rete (gennaro): 'Tua commissione' shows '€ 15 a persona' for the fixed tour and '8% (€ 22,24 a pax)' for the demo tours",
+    "Vendi a un cliente without a collab: booking saved with commRivendita 15 / fisso; 'Venduti da te per altri' and 'I tuoi tour venduti dalla rete' show € 30 (€ 15 a persona)",
+    "Collaborazioni: cl_c / cl_ct are saved; the list shows 'commissione 5%'; after acceptance the Rete page shows '5% ... accordo'",
+    "Pullman condiviso: the openPool modal preselects pl_c=15 and pl_ct=fisso from the host tour. acceptPool/sendPool were checked in the code only (the type is carried to the booking and the notification); I did not run them end to end because that would move demo bookings",
+    "Regression: in the percentage case vendX gives the same result as the old vend formulas; fromPrice of the demo tours is unchanged; no page errors"
+  ],
+  "test_report_links": [],
+  "action_items": [
+    "HIGH: in savePhoneBooking, remove the trailing `commRivendita: UI.rivendita ? (+t.commRivendita||0) : 0` (or place the commFor spread after it) so the collaboration's value and type are stored together",
+    "MEDIUM: in proposeCollab, read cl_c / cl_ct before `await save` and build the notification with commTxt(commOf(v,tipo)) instead of a hard-coded '%'",
+    "LOW: decide whether bookings without a stored commRivendita should change when a collab is created; maybe save the commission on them",
+    "LOW (existing before this change): make the tour editor grid (1fr 300px) responsive on mobile"
+  ],
+  "critical_code_review_comments": [
+    "Fixed markup on services with 'al giorno': the € amount is added once to netto×notti, not per day. The help text '€ aggiunti a persona' does not say this.",
+    "When a room has 'lordo' set, roomVend ignores markupTipo 'fisso'. This is consistent, but the UI still shows the € selector without saying it is ignored.",
+    "Changing the tour type (line ~3672) resets mezzo with markup 10 and drops markupTipo. This is acceptable, but the user is not warned.",
+    "Pre-existing untitled tour tmx50qooghpl4 (o_sole, pullman_hotel, created 2026-12-01) is in the database; it was not created by this run."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "90%"},
+  "seed_data_creation": "Everything was deleted at the end: tour tmx96t4879rnr, bookings bmx96vfhgpsw3 and bmx96wlq0w5hr, client user umx96vffetynh (test_comm_fisso@example.com), collab clmx96w8sb9wnj, notifications nmx96weyps1s8 and nmx96w8w0flex. The TEST_camere and TEST_cruise drafts were never saved.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login: openAuth('login'), #lg_mail/#lg_pw, doLogin(). Editor: newTour(); UI.draft.tipo='pullman'; UI.etab='quote'|'trasporto'|'servizi'|'hotel'|'generale'; renderAll(). Testids: ric-quota, ric-mezzo, ric-servizi-N, ric-camera-<k> (+ -tipo), comm-rivendita(-tipo), cl_c/cl_ct, pl_c/pl_ct. Rete: go('crm'); UI.sub='rete'. Collab: UI.sub='collab'. Contabilità: UI.kt=<tid>; UI.sub='contabilita'. To publish quickly, set UI.draft.programma and punti, then saveTour('pubblicato'). Only admin (admin@ovigo.it) can remove collab and client users through remove(c,id). Each org removes its own notifications. To retest the HIGH bug: tour €15 fisso, collab 5% perc accepted, sell from gennaro, then check booking.commRivendita/commRivenditaTipo.",
+  "rca of the issue": "savePhoneBooking builds the object literal with `...(UI.rivendita ? {commRivendita, commRivenditaTipo} from commFor : {})` and a later `commRivendita: UI.rivendita ? +t.commRivendita : 0`. In JS object literals the later key wins, so the collaboration value is lost and the type is kept. Repro: see context. Mitigation: delete the duplicate key."
+}
