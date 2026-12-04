@@ -654,7 +654,7 @@ function viewHome(){
     <p>Ponti, festività, tour in pullman con partenza dalla tua città e viaggi all'estero. Agenzie e tour operator verificati, posto garantito solo quando il gruppo è confermato.</p>
     ${searchForm()}
     <div class="smart"><span>✨</span><input id="smartq" placeholder="Scrivi come parli: «un ponte al mare per famiglie sotto 500 euro»" onkeydown="if(event.key==='Enter')smartSearch()"><button class="btn pri sm" onclick="smartSearch()">Chiedi</button></div>
-  </div></div>
+  </div>${heroCarousel(list)}</div>
   <section class="block"><div class="wrap">
     <div class="sechead"><div><h2>Prossime partenze</h2><p class="muted">I gruppi in partenza più vicini a oggi</p></div><button class="btn" onclick="searchBy({})">Vedi tutte (${list.length})</button></div>
     ${next.length ? `<div class="grid g3">${next.map(tourCard).join('')}</div>` : `<div class="empty">Nessun tour pubblicato al momento. Accedi come organizzatore e crea il primo.</div>`}
@@ -698,6 +698,24 @@ function searchForm(f){
 }
 function doSearch(){ const f={}; const m=val('f_mese'), fe=val('f_fest'), st=val('f_stag'), q=val('f_q'); if(m) f.mese=m; if(fe) f.fest=[fe]; if(st) f.stag=st; if(q) f.q=q; if(val('f_tipo')) f.tipo=val('f_tipo'); if(val('f_cat')) f.cat=val('f_cat'); if(val('f_pub')) f.pub=val('f_pub'); if(val('f_data')) f.data=val('f_data'); if(val('f_citta')) f.citta=val('f_citta'); searchBy(f); }
 function searchBy(f){ UI.filters=f; UI.smart=null; go('cerca'); }
+/* carosello nella hero: prima le copertine dei viaggi pubblicati, poi foto di destinazioni */
+const HERO_SLIDES = [
+  {img:'https://images.unsplash.com/photo-1534106474077-f9e9c6f5a47c', t:'Dolomiti', s:'Montagna in gruppo', f:{tema:'montagna'}},
+  {img:'https://images.unsplash.com/photo-1612698093158-e07ac200d44e', t:'Costiera Amalfitana', s:'Mare e borghi', f:{tema:'mare'}},
+  {img:'https://images.unsplash.com/photo-1518098268026-4e89f1a2cd8e', t:'Toscana', s:'Colline e cantine', f:{tema:'campagna'}},
+  {img:'https://images.unsplash.com/photo-1552832230-c0197dd311b5', t:'Roma', s:'Città d\'arte', f:{tema:'citta'}},
+  {img:'https://images.unsplash.com/photo-1491900177661-4e1cd2d7cce2', t:'Venezia e Burano', s:'Gite di un giorno', f:{tipo:'pullman'}},
+  {img:'https://images.unsplash.com/photo-1501786223405-6d024d7c3b8d', t:'Laghi alpini', s:'Ponti e festività', f:{tema:'montagna'}},
+  {img:'https://images.unsplash.com/photo-1561956021-947f09ae0101', t:'Positano', s:'Tour di più giorni', f:{area:'italia'}},
+  {img:'https://images.unsplash.com/photo-1604998103924-89e012e5265a', t:'Alto Adige', s:'Natura e masi', f:{tema:'montagna'}}
+];
+function heroCarousel(list){
+  const tours = list.filter(t=>coverOf(t)).slice(0,10).map(t=>({img:cImg(coverOf(t),640), t:t.titolo, s:frange(t.dataInizio,t.dataFine)+' · da '+eur(fromPrice(t)), go:`go('tour','${t.id}')`}));
+  const stock = HERO_SLIDES.map(x=>({img:x.img+'?auto=format&fit=crop&w=640&h=440&q=70', t:x.t, s:x.s, go:`searchBy(${JSON.stringify(x.f).replace(/"/g,"'")})`}));
+  const slides = tours.concat(stock).slice(0, Math.max(8, tours.length));
+  const card = (x,i,dup) => `<button class="hc-card" ${dup?'aria-hidden="true" tabindex="-1"':`data-testid="hero-slide-${i}"`} onclick="${x.go}"><img src="${x.img}" alt="${dup?'':esc(x.t)}" loading="${i<4&&!dup?'eager':'lazy'}"><span class="hc-txt"><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span></button>`;
+  return `<div class="hero-carousel" data-testid="hero-carousel"><div class="hc-track" style="--hc-n:${slides.length}">${slides.map((x,i)=>card(x,i)).join('')}${slides.map((x,i)=>card(x,i,true)).join('')}</div></div>`;
+}
 function smartSearch(){ const q=val('smartq'); if(!q) return; const r=parseSmart(q); UI.filters=r.f; UI.smart={q, capiti:r.capiti}; go('cerca'); }
 
 /* ============ RICERCA ============ */
