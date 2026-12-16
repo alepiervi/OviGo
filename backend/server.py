@@ -478,6 +478,7 @@ async def login(request: Request):
         _login_tries[key] = tries
         raise HTTPException(401, "Email o password non corretti")
     _login_tries.pop(key, None)
+    await db.auth.update_one({"_id": a["_id"]}, {"$set": {"lastLogin": iso_now()}})
     if a.get("mustChange") and a.get("tempExp", 0) < now_ms():
         raise HTTPException(401, f"La password temporanea è scaduta (valeva {TEMP_PW_ORE} ore): chiedi all'amministratore un nuovo accesso")
     return {"token": await make_token(a["_id"], a.get("v", 1)), "user": await raw_get("users", a["_id"]), "mustChange": bool(a.get("mustChange"))}
@@ -1850,7 +1851,7 @@ async def _imposta_pw_temp(u: dict, pw: str) -> str:
     return datetime.fromtimestamp(exp / 1000, tz=timezone.utc).isoformat()
 
 
-async def _invito_titolare(u: dict, org: dict, request: Request) -> str:
+async def _invito_titolare(u: dict, org: dict, request: Request, come: str = "") -> str:
     if await db.auth.find_one({"_id": u["id"]}):
         tok = secrets.token_urlsafe(32)
         await db.auth.update_one({"_id": u["id"]}, {"$set": {"reset": {"token": tok, "exp": now_ms() + 14 * 864e5}}})
@@ -1859,7 +1860,8 @@ async def _invito_titolare(u: dict, org: dict, request: Request) -> str:
     link = f"{base_url(request)}/#reset-{tok}"
     fire(send_mail(u["email"], u.get("nome", ""), f"OVIGO ha creato l'account di {org.get('nome', '')}",
                    mail_html(f"Benvenuto in OVIGO, {u.get('nome', '')}",
-                             f"OVIGO ha attivato la società organizzatrice «{org.get('nome', '')}» e ti ha indicato come titolare. "
+                             (f"«{org.get('nome', '')}» ti ha aggiunto al suo team su OVIGO come {come}. " if come else
+                              f"OVIGO ha attivato la società organizzatrice «{org.get('nome', '')}» e ti ha indicato come titolare. ") +
                              "Scegli la tua password per entrare nel gestionale: il link vale 14 giorni.", link, "Scegli la password")))
     return link
 
@@ -1918,6 +1920,111 @@ async def admin_invito_org(oid: str, request: Request):
         scade = await _imposta_pw_temp(u, pw_temp)
         return {"ok": True, "link": None, "passwordTemp": True, "scade": scade, "email": bool(BREVO_API_KEY), "destinatario": u["email"], "loginUrl": base_url(request)}
     return {"ok": True, "link": await _invito_titolare(u, org, request), "email": bool(BREVO_API_KEY), "destinatario": u["email"]}
+
+
+# ------------------------------------------------------------------ team dell'agenzia: collaboratori e accompagnatori
+PERMESSI_KEYS = ("crea", "prezzi", "pagamenti")
+
+
+async def _need_org_manager(request: Request) -> tuple:
+    u = await need_user(request)
+    if u.get("ruolo") == "admin":
+        return u, None
+    if u.get("ruolo") != "organizzatore" or not u.get("orgId") or u.get("permessi"):
+        raise HTTPException(403, "Solo il titolare dell'agenzia può gestire il team")
+    return u, u["orgId"]
+
+
+async def _membro(mid: str, org: Optional[str]) -> dict:
+    m = await raw_get("users", mid)
+    if not m or m.get("ruolo") not in ("organizzatore", "accompagnatore") or (org and m.get("orgId") != org) or m.get("titolare"):
+        raise HTTPException(404, "Persona non trovata nel tuo team")
+    return m
+
+
+@app.get("/api/org/membri")
+async def org_membri(request: Request, orgId: str = ""):
+    u, org = await _need_org_manager(request)
+    org = org or orgId
+    if not org:
+        raise HTTPException(400, "Indica l'agenzia")
+    out = []
+    async for m in db.users.find({"orgId": org, "ruolo": {"$in": ["organizzatore", "accompagnatore"]}}):
+        a = await db.auth.find_one({"_id": m["_id"]}, {"hash": 1, "mustChange": 1, "tempExp": 1, "reset": 1, "lastLogin": 1}) or {}
+        if a.get("mustChange"):
+            stato = "temp" if a.get("tempExp", 0) >= now_ms() else "temp_scaduta"
+        elif a.get("hash"):
+            stato = "attivo"
+        elif (a.get("reset") or {}).get("exp", 0) >= now_ms():
+            stato = "invito"
+        else:
+            stato = "nessun_accesso"
+        out.append({"id": m["_id"], "stato": stato, "tempExp": a.get("tempExp"), "lastLogin": a.get("lastLogin")})
+    return out
+
+
+@app.post("/api/org/membri")
+async def org_membro_crea(request: Request):
+    u, org = await _need_org_manager(request)
+    b = await json_obj(request)
+    org = org or str(b.get("orgId") or "")
+    o = await raw_get("orgs", org) if org else None
+    if not o:
+        raise HTTPException(400, "Agenzia non valida")
+    tipo = b.get("tipo")
+    if tipo not in ("collaboratore", "accompagnatore"):
+        raise HTTPException(400, "Tipo non valido")
+    nome, cognome = str(b.get("nome") or "").strip()[:80], str(b.get("cognome") or "").strip()[:80]
+    email = str(b.get("email") or "").strip().lower()
+    if not nome or not cognome or not email_ok(email):
+        raise HTTPException(400, "Compila nome, cognome ed email")
+    if await email_taken(email) or await db.users.find_one({"email": email}):
+        raise HTTPException(409, "Esiste già un account con questa email")
+    pw = _pw_temp_ok(b.get("passwordTemp"))
+    m = {"id": new_id("u"), "nome": nome, "cognome": cognome, "email": email, "telefono": str(b.get("telefono") or "").strip()[:40],
+         "orgId": org, "emailVerificata": True, "profilo": {}, "creatoDa": u["id"], "createdAt": iso_now()}
+    if tipo == "collaboratore":
+        perm = b.get("permessi") if isinstance(b.get("permessi"), dict) else {}
+        m.update({"ruolo": "organizzatore", "permessi": {k: bool(perm.get(k, k == "crea")) for k in PERMESSI_KEYS}, "mansione": str(b.get("mansione") or "")[:80]})
+    else:
+        m.update({"ruolo": "accompagnatore", "compenso": num(b.get("compenso")), "lingue": str(b.get("lingue") or "")[:120]})
+    await put("users", m)
+    if pw:
+        scade = await _imposta_pw_temp(m, pw)
+        res = {"passwordTemp": True, "scade": scade, "link": None}
+    else:
+        res = {"passwordTemp": False, "link": await _invito_titolare(m, o, request, tipo)}
+    return {"ok": True, "id": m["id"], "email": bool(BREVO_API_KEY), "destinatario": email, "loginUrl": base_url(request), **res}
+
+
+@app.post("/api/org/membri/{mid}/accesso")
+async def org_membro_accesso(mid: str, request: Request):
+    u, org = await _need_org_manager(request)
+    m = await _membro(mid, org)
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    pw = _pw_temp_ok((b or {}).get("passwordTemp")) if isinstance(b, dict) else None
+    m["id"] = m.get("id") or mid
+    o = await raw_get("orgs", m["orgId"]) or {}
+    if pw:
+        return {"ok": True, "passwordTemp": True, "scade": await _imposta_pw_temp(m, pw), "link": None, "email": bool(BREVO_API_KEY), "destinatario": m["email"], "loginUrl": base_url(request)}
+    return {"ok": True, "passwordTemp": False, "link": await _invito_titolare(m, o, request, "accompagnatore" if m.get("ruolo") == "accompagnatore" else "collaboratore"),
+            "email": bool(BREVO_API_KEY), "destinatario": m["email"]}
+
+
+@app.post("/api/org/membri/{mid}/disattiva")
+async def org_membro_disattiva(mid: str, request: Request):
+    u, org = await _need_org_manager(request)
+    m = await _membro(mid, org)
+    b = await json_obj(request)
+    off = bool(b.get("disattivato", True))
+    a = await db.auth.find_one({"_id": mid}) or {}
+    await db.auth.update_one({"_id": mid}, {"$set": {"disattivato": off, "v": a.get("v", 1) + 1}})
+    m["disattivato"] = off
+    await put("users", {**m, "id": mid})
+    return {"ok": True}
 
 
 # ------------------------------------------------------------------ notifica a tutto il gruppo di un viaggio

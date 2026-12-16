@@ -1330,6 +1330,7 @@ function viewCrm(){
   else if(sub==='collab') main = crmCollab(o);
   else if(sub==='pool') main = crmPool(o);
   else if(sub==='accompagnatori') main = crmAccompagnatori(o);
+  else if(sub==='team') main = crmTeam(o);
   else if(sub==='pratiche') main = crmPratiche(o);
   else if(sub==='catalogo') main = crmCatalogo(o);
   else if(sub==='bonifici') main = crmBonifici(o);
@@ -1351,6 +1352,7 @@ function viewCrm(){
     ${sideLink('comunicazioni','Convocazioni e voucher')}
     ${sideLink('notificaGruppo','📲 Notifica al gruppo')}
     ${sideLink('pratiche','Contratti, fatture e pratiche')}
+    ${!me().permessi?sideLink('team','👥 Team e accessi'):''}
     ${sideLink('accompagnatori','Accompagnatori')}
     ${sideLink('imprevisti','Imprevisti', Object.values(S.eventi).filter(e=>e.orgId===o.id&&e.stato!=='risolto').length)}
     ${can('pagamenti')?sideLink('contabilita','Contabilità gruppi'):''}
@@ -2280,7 +2282,7 @@ function crmNetwork(o){
   <div class="row" style="margin-top:8px"><input id="cp_c" placeholder="Codice (es. CIRCOLO10)" style="width:180px;text-transform:uppercase"><input id="cp_p" placeholder="Nome promotore" style="flex:1"><input id="cp_s" type="number" placeholder="Sconto €" style="width:110px"><input id="cp_m" type="number" placeholder="Comm. %" style="width:100px"><button class="btn pri sm" onclick="addCodice()">Crea codice</button></div>
   <h3 style="margin-top:18px">⭐ Visibilità a pagamento</h3><div class="card list">${orgTours(o.id).filter(t=>t.stato==='pubblicato'&&daysTo(t.dataFine)>=0&&!t.privato).map(t=>`<div class="item row between"><span>${esc(t.titolo)}</span>${t.inEvidenza?`<span class="badge amber">In evidenza${t.evidenzaFino?' fino al '+fdate(t.evidenzaFino,'short'):''}</span>`:`<button class="btn sm" onclick="buyFeat('${t.id}')">In evidenza 7 giorni · € 29</button>`}</div>`).join('')||'<div class="item muted small">Nessun tour pubblico.</div>'}</div>
   <h3 style="margin-top:18px">👥 Collaboratori e accompagnatori</h3><div class="card list">${staff.map(u=>`<div class="item row between"><span><b>${esc(u.nome)} ${esc(u.cognome||'')}</b> <span class="badge gray">${u.ruolo}</span> <span class="small muted">${esc(u.email||'')} ${esc(u.telefono||'')}</span></span><span class="small muted">${Object.values(S.tours).filter(t=>t.accompagnatoreId===u.id).length} tour assegnati</span></div>`).join('')}</div>
-  <div class="row" style="margin-top:8px"><input id="ac_n" placeholder="Nome" style="flex:1"><input id="ac_c" placeholder="Cognome" style="flex:1"><input id="ac_t" placeholder="Telefono" style="flex:1"><input id="ac_e" type="email" placeholder="Email (per l'accesso)" style="flex:1"><button class="btn sm pri" onclick="addAcc()">+ Accompagnatore</button></div>${networkExtra(o)}`;
+  ${!me().permessi?`<div class="row" style="margin-top:8px;gap:8px"><button class="btn sm pri" onclick="teamNuovo('accompagnatore')">+ Accompagnatore</button><button class="btn sm" onclick="teamNuovo('collaboratore')">+ Collaboratore</button><button class="btn sm ghost" onclick="UI.sub='team';renderAll()">Gestisci team e accessi →</button></div>`:''}${networkExtra(o)}`;
 }
 async function addCodice(){ const o=myOrg(), c=val('cp_c').toUpperCase(); if(!c||!(+val('cp_s'))){ toast('Codice e sconto'); return; } if(Object.values(S.codici).some(x=>x.codice===c)){ toast('Codice già esistente'); return; } await save('codici', {id:uid('c'), codice:c, orgId:o.id, promotore:val('cp_p'), sconto:+val('cp_s'), commissione:+val('cp_m')||0, tipo:'promotore', createdAt:new Date().toISOString()}); toast('Codice creato'); }
 async function buyFeat(tid){ const t=S.tours[tid]; const f=new Date(TODAY.getTime()+7*864e5); await save('tours', Object.assign({}, t, {inEvidenza:true, evidenzaFino:f.toISOString().slice(0,10)})); await notify('admin', `💶 ${(myOrg()||{}).nome} ha acquistato la visibilità per «${t.titolo}» (€ 29)`); toast('Tour in evidenza (pagamento simulato)'); }
@@ -2873,7 +2875,7 @@ function networkExtra(o){
   const tours = orgTours(o.id).filter(t=>t.stato==='pubblicato'&&daysTo(t.dataFine)>=0&&!t.privato);
   return `<h3 style="margin-top:18px">🧑‍💼 Collaboratori con permessi</h3><p class="small muted">Dipendenti o collaboratori che entrano nel CRM con poteri limitati.</p>
   <div class="card list">${collabs.map(u=>`<div class="item row between"><span><b>${esc(u.nome)} ${esc(u.cognome||'')}</b> <span class="small muted">${esc(u.email||'')}</span></span><span class="row small">${[['crea','crea tour'],['prezzi','vede prezzi'],['pagamenti','contabilità']].map(([k,l])=>`<label style="display:flex;gap:4px;font-weight:500"><input type="checkbox" style="width:auto" ${u.permessi[k]?'checked':''} onchange="setPerm('${u.id}','${k}',this.checked)">${l}</label>`).join('')}</span></div>`).join('')||'<div class="item small muted">Nessun collaboratore.</div>'}</div>
-  <div class="row" style="margin-top:8px"><input id="co_n" placeholder="Nome" style="flex:1"><input id="co_c" placeholder="Cognome" style="flex:1"><input id="co_e" placeholder="Email" style="flex:1"><button class="btn sm pri" onclick="addCollaboratore()">+ Collaboratore</button></div>
+
   ${richieste.length?`<h3 style="margin-top:18px">📣 Richieste di diventare promotore</h3><div class="card list">${richieste.map(u=>`<div class="item row between"><span><b>${esc(u.nome)} ${esc(u.cognome||'')}</b> <span class="small muted">${esc(u.promotoreNote||'')}</span></span><button class="btn pri sm" onclick="approvePromotore('${u.id}')">Approva e crea codice</button></div>`).join('')}</div>`:''}
   <h3 style="margin-top:18px">📢 Pubblicità</h3><div class="grid g2"><div class="card pad"><b>Notifica push mirata · 49 €</b><p class="small muted">Avvisa i clienti OVIGO interessati (desideri, profilo, città di partenza) di un tuo tour.</p><select id="ad_t">${tours.map(t=>`<option value="${t.id}">${esc(t.titolo)}</option>`).join('')}</select><button class="btn sm pri" style="margin-top:8px" onclick="buyPush(val('ad_t'))">Acquista e invia</button></div>
   <div class="card pad"><b>Box sulle agenzie affiliate · 19 €/settimana</b><p class="small muted">Il tuo tour compare nel box «Consigliati dalla rete» in home e nelle vetrine delle agenzie affiliate.</p><select id="ad_b">${tours.map(t=>`<option value="${t.id}">${esc(t.titolo)}${t.boxFino&&t.boxFino>=new Date(TODAY).toISOString().slice(0,10)?' (attivo)':''}</option>`).join('')}</select><button class="btn sm pri" style="margin-top:8px" onclick="buyBox(val('ad_b'))">Acquista</button></div></div>`;
@@ -3320,7 +3322,7 @@ function crmAccompagnatori(o){
   const rv = u => { const r = Object.values(S.reviews).filter(x=>x.votoAcc && (S.tours[x.tourId]||{}).accompagnatoreId===u.id); return r.length ? {v:r.reduce((s,x)=>s+(+x.votoAcc),0)/r.length, n:r.length} : null; };
   const giorniDi = t => nights(t.dataInizio,t.dataFine)+1;
   const start = new Date(TODAY), span = 120, pos = s => Math.max(0, Math.min(100, ((d(s)-start)/864e5)/span*100));
-  return `<h2>Accompagnatori</h2><p class="muted small">Disponibilità, viaggi assegnati, compensi e valutazioni dei clienti.</p>
+  return `<div class="row between" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0">Accompagnatori</h2>${!me().permessi?`<button class="btn pri" data-testid="acc-new-btn" onclick="teamNuovo('accompagnatore')">+ Nuovo accompagnatore</button>`:''}</div><p class="muted small">Disponibilità, viaggi assegnati, compensi e valutazioni dei clienti.</p>
   ${acc.map(u=>{ const tours = Object.values(S.tours).filter(t=>t.accompagnatoreId===u.id && t.stato!=='annullato').sort((a,b)=>a.dataInizio<b.dataInizio?-1:1); const fut = tours.filter(t=>daysTo(t.dataFine)>=0), past = tours.filter(t=>daysTo(t.dataFine)<0);
     const comp = +u.compenso||0, daPagare = past.filter(t=>!(u.pagati||[]).includes(t.id)).reduce((s,t)=>s+giorniDi(t)*comp,0), r = rv(u);
     const confl = fut.filter(t=>(u.indisponibile||[]).some(x=>!(x.al < t.dataInizio || x.dal > t.dataFine)));
@@ -4651,6 +4653,59 @@ async function aoVerifica(id, ok){
   await toggleVerify(id); renderAll();
 }
 ADMIN_SECTIONS.organizzatori = ['🏢 Società organizzatrici', adminOrgs];
+
+/* ---------- Team dell'agenzia: collaboratori e accompagnatori con password temporanea ---------- */
+let TEAM_ST = null;
+function teamLoad(force){ if(TEAM_ST && !force && (TEAM_ST.loading || Date.now()-TEAM_ST._at < 30000)) return; TEAM_ST = Object.assign({}, TEAM_ST||{}, {loading:!TEAM_ST});
+  api('GET','/org/membri').then(l=>{ TEAM_ST = {map:Object.fromEntries(l.map(x=>[x.id,x])), _at:Date.now()}; renderAll(); }).catch(e=>{ TEAM_ST = {map:{}, errore:e.message, _at:Date.now()}; renderAll(); }); }
+const TEAM_STATO = {attivo:['Attivo','green'], temp:['Password temporanea','amber'], temp_scaduta:['Password temporanea scaduta','red'], invito:['Invito inviato','blue'], nessun_accesso:['Senza accesso','gray']};
+function crmTeam(o){
+  teamLoad();
+  const st = (TEAM_ST||{}).map||{}, membri = Object.values(S.users).filter(u=>u.orgId===o.id && ['organizzatore','accompagnatore'].includes(u.ruolo) && u.id!==CUR && !u.titolare);
+  const coll = membri.filter(u=>u.ruolo==='organizzatore'), acc = membri.filter(u=>u.ruolo==='accompagnatore');
+  const badge = u => { if(u.disattivato) return '<span class="badge gray">Disattivato</span>'; const x = st[u.id]; if(!x) return '<span class="tiny muted">…</span>'; const [l,c] = TEAM_STATO[x.stato]||['—','gray']; return `<span class="badge ${c}" data-testid="team-stato-${u.id}">${l}</span>${x.stato==='temp'&&x.tempExp?`<div class="tiny muted">scade ${new Date(x.tempExp).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'})}</div>`:''}${x.lastLogin?`<div class="tiny muted">ultimo accesso ${fdate(x.lastLogin.slice(0,10),'short')}</div>`:''}`; };
+  const azioni = u => `<button class="btn sm" data-testid="team-access-${u.id}" onclick="teamAccesso('${u.id}')">🔑 Accesso</button> <button class="btn sm ghost" data-testid="team-toggle-${u.id}" onclick="teamDisattiva('${u.id}',${!u.disattivato})">${u.disattivato?'Riattiva':'Disattiva'}</button>`;
+  const perm = u => [['crea','Crea e modifica tour'],['prezzi','Vede prezzi e margini'],['pagamenti','Contabilità e pagamenti']].map(([k,l])=>`<label class="tiny" style="display:flex;gap:5px;align-items:center;white-space:nowrap"><input type="checkbox" style="width:auto" data-testid="team-perm-${k}-${u.id}" ${(u.permessi||{})[k]?'checked':''} onchange="setPerm('${u.id}','${k}',this.checked)">${l}</label>`).join('');
+  return `<div class="row between" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0">👥 Team e accessi</h2><div class="row" style="gap:8px"><button class="btn pri" data-testid="team-new-coll-btn" onclick="teamNuovo('collaboratore')">+ Nuovo collaboratore</button><button class="btn" data-testid="team-new-acc-btn" onclick="teamNuovo('accompagnatore')">+ Nuovo accompagnatore</button></div></div>
+  <p class="small muted">Crea gli account dei tuoi dipendenti e accompagnatori. Puoi dare a ognuno una password temporanea (vale 36 ore e va cambiata al primo accesso) oppure un link per scegliere la password.</p>
+  <h3 style="margin-top:18px">🧑‍💼 Collaboratori <span class="small muted">(entrano nel CRM con i permessi che scegli)</span></h3>
+  ${coll.length?admTable(['Nome','Email','Permessi','Stato',''], coll.map(u=>`<tr data-testid="team-row-${u.id}"><td><b>${esc(u.nome)} ${esc(u.cognome||'')}</b>${u.mansione?`<div class="tiny muted">${esc(u.mansione)}</div>`:''}</td><td class="small">${esc(u.email||'')}<div class="tiny muted">${esc(u.telefono||'')}</div></td><td>${u.permessi?`<div style="display:grid;gap:3px">${perm(u)}</div>`:'<span class="tiny muted">accesso completo</span>'}</td><td>${badge(u)}</td><td class="num" style="white-space:nowrap">${azioni(u)}</td></tr>`)):'<div class="empty small">Nessun collaboratore.</div>'}
+  <h3 style="margin-top:22px">🧭 Accompagnatori <span class="small muted">(usano l'app del viaggio: appello, rooming, messaggi)</span></h3>
+  ${acc.length?admTable(['Nome','Contatti','Compenso / lingue','Stato',''], acc.map(u=>`<tr data-testid="team-row-${u.id}"><td><b>${esc(u.nome)} ${esc(u.cognome||'')}</b></td><td class="small">${esc(u.email||'')}<div class="tiny muted">${esc(u.telefono||'')}</div></td><td class="small">${u.compenso?eur(u.compenso)+' al giorno':'—'}${u.lingue?`<div class="tiny muted">${esc(u.lingue)}</div>`:''}</td><td>${badge(u)}</td><td class="num" style="white-space:nowrap">${azioni(u)}</td></tr>`)):'<div class="empty small">Nessun accompagnatore.</div>'}`;
+}
+function teamNuovo(tipo){
+  const f = (id, l, o={}) => `<div class="field"><label for="${id}">${l}</label><input id="${id}" data-testid="${id}" ${o.type?`type="${o.type}"`:''} placeholder="${esc(o.ph||'')}"></div>`;
+  const coll = tipo==='collaboratore';
+  openModal(`<div data-testid="team-new-modal"><h2>${coll?'Nuovo collaboratore':'Nuovo accompagnatore'}</h2><p class="small muted">I campi con * sono obbligatori.</p>
+  <div class="grid g2">${f('tm_n','Nome *')}${f('tm_c','Cognome *')}${f('tm_e','Email * (per l\'accesso)',{type:'email'})}${f('tm_t','Telefono',{type:'tel'})}
+  ${coll?f('tm_m','Mansione',{ph:'Es. Booking, amministrazione'}):f('tm_comp','Compenso al giorno €',{type:'number'})+f('tm_l','Lingue parlate',{ph:'Es. inglese, tedesco'})}</div>
+  ${coll?`<div class="field"><label>Permessi</label><div style="display:grid;gap:6px">${[['crea','Crea e modifica tour',true],['prezzi','Vede prezzi e margini',false],['pagamenti','Contabilità e pagamenti',false]].map(([k,l,d])=>`<label class="small" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="tm_p_${k}" data-testid="tm_p_${k}" style="width:auto" ${d?'checked':''}> ${l}</label>`).join('')}</div></div>`:''}
+  ${pwTempField('tm_pw')}
+  <div class="row" style="margin-top:16px;gap:10px"><button class="btn pri" data-testid="tm-save-btn" onclick="teamSalva('${tipo}',this)">Crea account</button><button class="btn ghost" onclick="closeModal()">Annulla</button></div></div>`);
+}
+async function teamSalva(tipo, btn){
+  const b = {tipo, nome:val('tm_n'), cognome:val('tm_c'), email:val('tm_e'), telefono:val('tm_t'), passwordTemp:val('tm_pw')};
+  if(!b.nome || !b.cognome || !b.email){ toast('Compila nome, cognome ed email'); return; }
+  if(tipo==='collaboratore'){ b.mansione = val('tm_m'); b.permessi = {crea:checked('tm_p_crea'), prezzi:checked('tm_p_prezzi'), pagamenti:checked('tm_p_pagamenti')}; }
+  else { b.compenso = +val('tm_comp')||0; b.lingue = val('tm_l'); }
+  btn.disabled = true;
+  try{ const j = await api('POST','/org/membri', b); await syncNow(true); teamLoad(true); aoLink(b.nome+' '+b.cognome, b.email, j, b.passwordTemp); }
+  catch(e){ toast(e.message); btn.disabled = false; }
+}
+function teamAccesso(id){
+  const u = S.users[id];
+  openModal(`<div data-testid="team-access-modal"><h2>🔑 Accesso di ${esc(u.nome)} ${esc(u.cognome||'')}</h2>
+  <div class="card pad" style="margin-top:10px"><b>Link per scegliere la password</b><p class="tiny muted" style="margin:4px 0 8px">Vale 14 giorni. La password attuale resta valida finché non la cambia.</p><button class="btn" data-testid="team-access-link-btn" onclick="teamAccessoGo('${id}','')">Crea link</button></div>
+  <div class="card pad" style="margin-top:10px"><b>Password temporanea</b><p class="tiny muted" style="margin:4px 0 0">Sostituisce subito la password attuale e chiude le sessioni aperte.</p>${pwTempField('tp_pw',true)}<button class="btn pri" data-testid="team-access-pw-btn" onclick="if(!val('tp_pw')){toast('Scrivi o genera la password temporanea');return;} teamAccessoGo('${id}', val('tp_pw'))">Imposta password temporanea</button></div></div>`);
+}
+async function teamAccessoGo(id, pw){
+  const u = S.users[id];
+  try{ const j = await api('POST','/org/membri/'+id+'/accesso', pw?{passwordTemp:pw}:{}); teamLoad(true); aoLink(u.nome+' '+(u.cognome||''), u.email, j, pw); }catch(e){ toast(e.message); }
+}
+async function teamDisattiva(id, off){
+  if(off && !confirm('Disattivare questo account? Non potrà più entrare finché non lo riattivi.')) return;
+  try{ await api('POST','/org/membri/'+id+'/disattiva', {disattivato:off}); toast(off?'Account disattivato':'Account riattivato'); await syncNow(true); teamLoad(true); }catch(e){ toast(e.message); }
+}
 
 /* ---------- Organizzatore: notifica sul telefono a tutto il gruppo ---------- */
 const GP_INFO = {};
