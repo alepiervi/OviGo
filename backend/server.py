@@ -384,9 +384,8 @@ async def current_user(request: Request) -> Optional[dict]:
         if a.get("tempExp", 0) < now_ms():
             return None
         if request.url.path not in TEMP_PW_OK:
-            if request.url.path == "/api/sync":
-                return None
-            raise HTTPException(403, "Devi cambiare la password temporanea prima di continuare")
+            request.state.must_change = True
+            return None
     return await raw_get("users", p["sub"])
 
 
@@ -397,6 +396,8 @@ TEMP_PW_ORE = 36
 async def need_user(request: Request) -> dict:
     u = await current_user(request)
     if not u:
+        if getattr(request.state, "must_change", False):
+            raise HTTPException(403, "Devi cambiare la password temporanea prima di continuare")
         raise HTTPException(401, "Devi accedere")
     return u
 

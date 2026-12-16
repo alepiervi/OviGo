@@ -1,0 +1,37 @@
+{
+  "summary": "Iter 17: admin org creation with 4 required fields + optional 36h temporary password (mustChange) flow. Backend: 14/14 pytest pass (required fields 400s, minimal create, weak temp pw 400 with no side effects, passwordTemp:true/scade=now+36h/link null, login mustChange, 403 gating on writes, /api/sync anonymous, change validations (<8, same-as-temp), old token+temp pw invalid after change, invito with temp pw closes sessions, expired tempExp -> 401 'scaduta' + session logged out, link/reset clears mustChange, invito without body). Frontend: new-org modal only 4 asterisks, empty toast, weak pw toast, Genera = 10 chars letters+digits, org-cred-modal with full credentials text + copy btn; organizer login shows force-pw-modal (× hidden, overlay/Escape/closeModal don't close, go('crm') doesn't bypass, reload keeps it), short/mismatch/same-as-temp errors, save lands in CRM dashboard; org-access-modal 'Crea link' -> org-link-modal, temp pw -> org-cred-modal; expired temp pw login shows 'La password temporanea è scaduta…' toast. Found one intermittent race that can log the user out right after changing the password, plus a confusing toast at login.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/accesso-privato (and any endpoint using optional current_user)", "issue": "A mustChange user gets 403 here instead of being treated as anonymous like /api/sync. This is an edge case and has low impact."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "forcePwSave / api() 401 handler", "issue": "Intermittent race, seen in 1 of 3 runs, in the reload-then-save path. checkReminders (index.html ~L2539) fires PUT /doc/notifications and then PUT /doc/orgs (ultimoPromemoriaAnagrafica) with the temp token. If that PUT goes out or comes back after POST /auth/password has bumped v, it returns 401. api() then calls setToken('') and wipes the NEW token. Result: the toast 'Accedi per continuare', the CRM shows 'Area riservata', and the user is logged out even though the password changed. Fix: in api(), clear the token only if the token used for that request === TOKEN. Also skip the org/user reminder automations while MUST_CHANGE is true.", "selector": "[data-testid=fp-save-btn]", "priority": "MEDIUM"},
+      {"component": "Organizer login with temp password", "issue": "On every temp-pw login the reminder automation tries PUT /doc/orgs and gets 403. The generic toast 'Operazione non consentita al tuo account' then shows behind the force-pw modal, which confuses the user. The reminder is also lost until the next run. Skip these automations while mustChange is set.", "selector": "toast", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "org-access-modal", "issues": ["The ai_pw placeholder says 'Lascia vuoto per inviare un link di accesso'. Clicking 'Imposta password temporanea' with the field empty silently creates a link instead, which duplicates the 'Crea link' button. Better: require a value or show a hint toast."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ovigo_iter17_temp_pw.py", "/app/test_reports/pytest/iter17.xml"],
+  "action_items": [
+    "Fix the api() 401 handler race: capture the token sent with each request and clear TOKEN only if it is unchanged. Otherwise a stale request that fails after /auth/password logs the user out.",
+    "Don't run the organizer/client automations (notify + save orgs/tours/bookings) while MUST_CHANGE / mustChange is true. This avoids the 403 toast at login and the race above.",
+    "Optional: in org-access-modal, an empty temp password should not fall back to creating a link silently."
+  ],
+  "critical_code_review_comments": [
+    "Backend: _pw_temp_ok runs before titolare validation and before any insert, so a weak password leaves no partial records (verified).",
+    "Backend: current_user returns None for an expired mustChange session, which correctly treats it as logged out. Login also checks expiry only after the password check, so the expiry is not revealed to someone without the password. Good.",
+    "server.py is 2077 lines and index.html is 4711 lines. Both are well over the 700-line guideline."
+  ],
+  "updated_files": ["/app/backend/tests/test_ovigo_iter17_temp_pw.py"],
+  "success_rate": {"backend": "100% (14/14)", "frontend": "~92% (all flows work; one intermittent post-change logout race)"},
+  "seed_data_creation": "Created TEST_Min*/TEST_UI* orgs, users and auth records. All were deleted by id. Demo agencies were not touched. TEST_PW Viaggi (the main agent's) was left as is.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run the backend tests with REACT_APP_BACKEND_URL exported and -p no:xdist, because the tests share module STATE. Temp-pw tests touch Mongo directly (ovigo.auth tempExp). The login rate limit is 8 failed tries per ip+email within 15 min. Toast elements are not matched by '[class*=toast]' in some cases; use a screenshot or a longer wait. Force modal: [data-testid=force-pw-modal]; the × button is display:none. Admin org access button: [data-testid=org-invito-<orgId>].",
+  "rca of the issue": "Repro: log in an organizer with a temp password, reload, then quickly save a new password. checkReminders() has an in-flight save('orgs') sent with the temp token. The server bumps auth.v in change_password, so that request returns 401. api() line ~3787 runs setToken('') whenever any 401 arrives while TOKEN is set, which wipes the freshly issued token. Mitigation: compare the request's token with the current TOKEN before clearing, and gate the automations on MUST_CHANGE."
+}
