@@ -380,7 +380,18 @@ async def current_user(request: Request) -> Optional[dict]:
     a = await db.auth.find_one({"_id": p.get("sub")})
     if not a or a.get("v", 1) != p.get("v") or a.get("disattivato"):
         return None
+    if a.get("mustChange"):
+        if a.get("tempExp", 0) < now_ms():
+            return None
+        if request.url.path not in TEMP_PW_OK:
+            if request.url.path == "/api/sync":
+                return None
+            raise HTTPException(403, "Devi cambiare la password temporanea prima di continuare")
     return await raw_get("users", p["sub"])
+
+
+TEMP_PW_OK = {"/api/auth/me", "/api/auth/password", "/api/auth/logout-all"}
+TEMP_PW_ORE = 36
 
 
 async def need_user(request: Request) -> dict:
@@ -466,12 +477,16 @@ async def login(request: Request):
         _login_tries[key] = tries
         raise HTTPException(401, "Email o password non corretti")
     _login_tries.pop(key, None)
-    return {"token": await make_token(a["_id"], a.get("v", 1)), "user": await raw_get("users", a["_id"])}
+    if a.get("mustChange") and a.get("tempExp", 0) < now_ms():
+        raise HTTPException(401, f"La password temporanea è scaduta (valeva {TEMP_PW_ORE} ore): chiedi all'amministratore un nuovo accesso")
+    return {"token": await make_token(a["_id"], a.get("v", 1)), "user": await raw_get("users", a["_id"]), "mustChange": bool(a.get("mustChange"))}
 
 
 @app.get("/api/auth/me")
 async def auth_me(request: Request):
-    return {"user": await need_user(request)}
+    u = await need_user(request)
+    a = await db.auth.find_one({"_id": u["id"]}, {"mustChange": 1, "tempExp": 1})
+    return {"user": u, "mustChange": bool(a and a.get("mustChange")), "tempExp": (a or {}).get("tempExp")}
 
 
 @app.post("/api/auth/logout-all")
@@ -508,7 +523,7 @@ async def reset(request: Request):
     if not a or a["reset"].get("exp", 0) < now_ms():
         raise HTTPException(400, "Link scaduto o non valido: richiedine uno nuovo")
     v = a.get("v", 1) + 1
-    await db.auth.update_one({"_id": a["_id"]}, {"$set": {"hash": hash_pw(pw), "v": v}, "$unset": {"reset": ""}})
+    await db.auth.update_one({"_id": a["_id"]}, {"$set": {"hash": hash_pw(pw), "v": v}, "$unset": {"reset": "", "mustChange": "", "tempExp": ""}})
     u = await raw_get("users", a["_id"])
     if u and not u.get("emailVerificata"):
         u["emailVerificata"] = True
@@ -542,12 +557,16 @@ async def change_password(request: Request):
     u = await need_user(request)
     b = await request.json()
     a = await db.auth.find_one({"_id": u["id"]})
-    if a.get("hash") and not check_pw(b.get("old") or "", a["hash"]):
+    temp = bool(a.get("mustChange"))
+    if a.get("hash") and not temp and not check_pw(b.get("old") or "", a["hash"]):
         raise HTTPException(400, "La password attuale non è corretta")
-    if len(b.get("new") or "") < 8:
+    new = b.get("new") or ""
+    if len(new) < 8:
         raise HTTPException(400, "La nuova password deve avere almeno 8 caratteri")
+    if temp and check_pw(new, a.get("hash", "")):
+        raise HTTPException(400, "Scegli una password diversa da quella temporanea")
     v = a.get("v", 1) + 1
-    await db.auth.update_one({"_id": u["id"]}, {"$set": {"hash": hash_pw(b["new"]), "v": v}})
+    await db.auth.update_one({"_id": u["id"]}, {"$set": {"hash": hash_pw(new), "v": v}, "$unset": {"mustChange": "", "tempExp": "", "reset": ""}})
     return {"token": await make_token(u["id"], v)}
 
 
@@ -1811,6 +1830,25 @@ async def cron_estratti(request: Request):
 ORG_CAMPI = ("nome", "categoria", "network", "rete", "cellulare", "telefono", "piva", "cf", "pec", "indirizzo", "cap", "citta", "provincia", "regione", "sito", "licenza")
 
 
+def _pw_temp_ok(pw) -> Optional[str]:
+    pw = str(pw or "")
+    if not pw:
+        return None
+    if len(pw) < 8 or not re.search(r"[A-Za-z]", pw) or not re.search(r"\d", pw):
+        raise HTTPException(400, "La password temporanea deve avere almeno 8 caratteri, con lettere e numeri")
+    return pw
+
+
+async def _imposta_pw_temp(u: dict, pw: str) -> str:
+    """Password temporanea valida 36 ore, da cambiare al primo accesso. Restituisce la scadenza ISO."""
+    exp = now_ms() + TEMP_PW_ORE * 3600e3
+    a = await db.auth.find_one({"_id": u["id"]})
+    v = (a or {}).get("v", 1) + (1 if a else 0)
+    await db.auth.update_one({"_id": u["id"]}, {"$set": {"email": u["email"].lower(), "hash": hash_pw(pw), "v": v, "mustChange": True, "tempExp": exp},
+                                                "$unset": {"reset": ""}, "$setOnInsert": {"createdAt": iso_now()}}, upsert=True)
+    return datetime.fromtimestamp(exp / 1000, tz=timezone.utc).isoformat()
+
+
 async def _invito_titolare(u: dict, org: dict, request: Request) -> str:
     if await db.auth.find_one({"_id": u["id"]}):
         tok = secrets.token_urlsafe(32)
@@ -1833,9 +1871,9 @@ async def admin_crea_org(request: Request):
     if not isinstance(org, dict) or not isinstance(tit, dict):
         raise HTTPException(400, "Dati non validi")
     o = {k: str(org.get(k) or "").strip()[:200] for k in ORG_CAMPI}
-    for k, lbl in (("nome", "nome della società"), ("cellulare", "cellulare"), ("indirizzo", "indirizzo"), ("regione", "regione")):
-        if not o[k]:
-            raise HTTPException(400, f"Compila il campo obbligatorio: {lbl}")
+    if not o["nome"]:
+        raise HTTPException(400, "Compila il campo obbligatorio: ragione sociale / nome")
+    pw_temp = _pw_temp_ok(b.get("passwordTemp"))
     nome, cognome = str(tit.get("nome") or "").strip()[:80], str(tit.get("cognome") or "").strip()[:80]
     email = str(tit.get("email") or "").strip().lower()
     if not nome or not cognome or not email_ok(email):
@@ -1853,10 +1891,11 @@ async def admin_crea_org(request: Request):
     u = {"id": new_id("u"), "nome": nome, "cognome": cognome, "email": email, "cellulare": o["cellulare"], "ruolo": "organizzatore", "orgId": o["id"],
          "titolare": True, "emailVerificata": True, "profilo": {}, "createdAt": iso_now()}
     await put("users", u)
-    link = await _invito_titolare(u, o, request)
+    link = await _imposta_pw_temp(u, pw_temp) if pw_temp else await _invito_titolare(u, o, request)
     await notify("org:" + o["id"], "Benvenuto in OVIGO! Completa l'anagrafica, i documenti e le coordinate bancarie della società." +
                  ("" if verificato else " I tuoi viaggi saranno visibili ai clienti dopo la verifica."))
-    return {"ok": True, "orgId": o["id"], "userId": u["id"], "link": link, "email": bool(BREVO_API_KEY)}
+    return {"ok": True, "orgId": o["id"], "userId": u["id"], "link": None if pw_temp else link, "email": bool(BREVO_API_KEY),
+            "passwordTemp": bool(pw_temp), "scade": link if pw_temp else None, "loginUrl": base_url(request)}
 
 
 @app.post("/api/admin/organizzatori/{oid}/invito")
@@ -1869,6 +1908,14 @@ async def admin_invito_org(oid: str, request: Request):
     if not u:
         raise HTTPException(404, "Nessun titolare per questa società")
     u["id"] = u["_id"]
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    pw_temp = _pw_temp_ok((b or {}).get("passwordTemp")) if isinstance(b, dict) else None
+    if pw_temp:
+        scade = await _imposta_pw_temp(u, pw_temp)
+        return {"ok": True, "link": None, "passwordTemp": True, "scade": scade, "email": bool(BREVO_API_KEY), "destinatario": u["email"], "loginUrl": base_url(request)}
     return {"ok": True, "link": await _invito_titolare(u, org, request), "email": bool(BREVO_API_KEY), "destinatario": u["email"]}
 
 

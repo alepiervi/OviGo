@@ -2459,6 +2459,7 @@ async function answerInvite(bid, ri, oi, yes){
 
 /* ---- bozze e promemoria ---- */
 function closeModal(){
+  if(MUST_CHANGE && document.getElementById('force-pw')) return;
   const b = UI.bk, u = me();
   if(b && u && u.ruolo==='cliente' && b.step>=1){
     try{ syncBk(); }catch(e){}
@@ -3784,6 +3785,7 @@ async function api(method, path, body){
   catch(e){ const err = new Error('Connessione al server non riuscita'); err.status = 0; throw err; }
   let j = null; try{ j = await r.json(); }catch(e){}
   if(r.status===401 && TOKEN && path!=='/auth/login'){ setToken(''); CUR=''; }
+  if(r.status===403 && TOKEN && typeof MUST_CHANGE!=='undefined' && !document.getElementById('force-pw')){ r.clone().json().then(x=>{ if(x && /password temporanea/.test(x.detail||'')) forcePwModal(); }).catch(()=>{}); }
   if(!r.ok){ const err = new Error((j && (typeof j.detail==='string' ? j.detail : 'Dati non validi')) || ('Errore '+r.status)); err.status = r.status; throw err; }
   return j;
 }
@@ -3792,7 +3794,7 @@ function setToken(t){ TOKEN = t||''; lsSet('ovigo-token', TOKEN); }
 /* ---------- dati: sincronizzazione con il server ---------- */
 async function initDb(){
   MODE = 'connessione'; renderBar();
-  if(TOKEN){ try{ const j = await api('GET','/auth/me'); CUR = j.user.id; S.users[CUR] = j.user; }catch(e){ if(e.status===401){ setToken(''); CUR=''; } } }
+  if(TOKEN){ try{ const j = await api('GET','/auth/me'); CUR = j.user.id; S.users[CUR] = j.user; if(j.mustChange) setTimeout(forcePwModal, 300); }catch(e){ if(e.status===401){ setToken(''); CUR=''; } } }
   else CUR = '';
   await syncNow(true);
   clearInterval(SYNC_TIMER); SYNC_TIMER = setInterval(()=>syncNow(false), 15000);
@@ -3899,8 +3901,25 @@ function openAuth(mode, kind, msg){
   <button class="btn pri block" onclick="doSignup(${org})">${org?'Registra azienda':'Crea account'}</button>
   <p class="small" style="margin-top:10px">Hai già un account? <a style="cursor:pointer" onclick="openAuth('login')">Accedi</a></p>`);
 }
+let MUST_CHANGE = false;
+function forcePwModal(){
+  MUST_CHANGE = true;
+  openModal(`<div id="force-pw" data-testid="force-pw-modal"><h2>🔒 Scegli la tua password</h2><p class="small muted">Stai usando una password temporanea fornita da OVIGO. Per continuare scegline una nuova, personale.</p>
+  <div class="field"><label for="fp_1">Nuova password</label><input id="fp_1" data-testid="fp-new" type="password" autocomplete="new-password" placeholder="Almeno 8 caratteri"></div>
+  <div class="field"><label for="fp_2">Ripeti la nuova password</label><input id="fp_2" data-testid="fp-confirm" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')forcePwSave(this)"></div>
+  <div class="row" style="gap:10px;margin-top:12px"><button class="btn pri" data-testid="fp-save-btn" onclick="forcePwSave(this)">Salva e continua</button><button class="btn ghost" data-testid="fp-logout-btn" onclick="MUST_CHANGE=false;closeModal();logout()">Esci</button></div></div>`);
+}
+async function forcePwSave(btn){
+  const a = document.getElementById('fp_1').value, b = document.getElementById('fp_2').value;
+  if(a.length < 8){ toast('La password deve avere almeno 8 caratteri'); return; }
+  if(a !== b){ toast('Le due password non coincidono'); return; }
+  btn.disabled = true;
+  try{ const j = await api('POST','/auth/password',{new:a}); setToken(j.token); MUST_CHANGE = false; closeModal(); toast('Password aggiornata: benvenuto!'); await syncNow(true); const u = me(); if(u && u.ruolo==='organizzatore') go('crm'); else renderAll(); }
+  catch(e){ toast(e.message); btn.disabled = false; }
+}
 async function afterAuth(j, dest){
   setToken(j.token); CUR = j.user.id; S.users[CUR] = j.user; closeModal();
+  if(j.mustChange){ forcePwModal(); return; }
   await syncNow(true);
   const fn = AFTER_LOGIN; AFTER_LOGIN = null;
   const u = me(); if(!u) return;
@@ -4582,24 +4601,45 @@ function aoNuova(){
   openModal(`<div data-testid="org-new-modal"><h2>Nuova società organizzatrice</h2><p class="small muted">I campi con * sono obbligatori. Il resto dell'anagrafica (documenti, polizza, coordinate bancarie) lo completa il titolare dal suo gestionale.</p>
   <h3 style="margin-top:14px">Società</h3>
   <div class="grid g2">${f('ao_nome','Ragione sociale / nome *',{ph:'Es. Viaggi Rossi srl'})}<div class="field"><label>Categoria</label><select id="ao_cat" data-testid="ao_cat"><option>Agenzia di viaggi</option><option>Tour operator</option><option>Associazione / altro</option><option>Influencer / travel creator</option></select></div>
-  ${f('ao_piva','Partita IVA')}${f('ao_pec','PEC',{type:'email'})}${f('ao_cell','Cellulare *',{type:'tel'})}${f('ao_ind','Indirizzo *',{ph:'Via, numero'})}${f('ao_citta','Città')}${f('ao_reg','Regione *')}
+  ${f('ao_piva','Partita IVA')}${f('ao_pec','PEC',{type:'email'})}${f('ao_cell','Cellulare',{type:'tel'})}${f('ao_ind','Indirizzo',{ph:'Via, numero'})}${f('ao_citta','Città')}${f('ao_reg','Regione')}
   ${f('ao_net','Network di appartenenza',{ph:'Se fa parte di un network'})}<div class="field"><label>Tipo di adesione</label><select id="ao_rete" data-testid="ao_rete"><option value="indipendente">Agenzia indipendente</option><option value="affiliata">Agenzia affiliata OVIGO (vende anche i tour della rete)</option></select></div></div>
   <h3 style="margin-top:14px">Titolare (accede al gestionale)</h3>
   <div class="grid g3">${f('ao_tn','Nome *')}${f('ao_tc','Cognome *')}${f('ao_te','Email *',{type:'email'})}</div>
+  ${pwTempField('ao_pw')}
   <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ao_ver" data-testid="ao_ver" checked style="width:auto"> Società già verificata (i suoi viaggi possono essere pubblicati subito)</label>
-  <div class="row" style="margin-top:16px;gap:10px"><button class="btn pri" data-testid="ao-save-btn" onclick="aoSalva(this)">Crea società e invia l'invito</button><button class="btn ghost" onclick="closeModal()">Annulla</button></div></div>`);
+  <div class="row" style="margin-top:16px;gap:10px"><button class="btn pri" data-testid="ao-save-btn" onclick="aoSalva(this)">Crea società</button><button class="btn ghost" onclick="closeModal()">Annulla</button></div></div>`);
 }
 async function aoSalva(btn){
   const body = {org:{nome:val('ao_nome'), categoria:val('ao_cat'), piva:val('ao_piva'), pec:val('ao_pec'), cellulare:val('ao_cell'), indirizzo:val('ao_ind'), citta:val('ao_citta'), regione:val('ao_reg'), network:val('ao_net'), rete:val('ao_rete')},
-    titolare:{nome:val('ao_tn'), cognome:val('ao_tc'), email:val('ao_te')}, verificato:checked('ao_ver')};
+    titolare:{nome:val('ao_tn'), cognome:val('ao_tc'), email:val('ao_te')}, verificato:checked('ao_ver'), passwordTemp:val('ao_pw')};
+  if(!body.org.nome || !body.titolare.nome || !body.titolare.cognome || !body.titolare.email){ toast('Compila ragione sociale, nome, cognome ed email'); return; }
   btn.disabled = true;
   try{ const j = await api('POST','/admin/organizzatori', body); await syncNow(true); aoLink(body.org.nome, body.titolare.email, j); }
   catch(e){ toast(e.message); btn.disabled = false; }
 }
-async function aoInvito(id){
-  try{ const j = await api('POST','/admin/organizzatori/'+id+'/invito'); aoLink(S.orgs[id].nome, j.destinatario, j); }catch(e){ toast(e.message); }
+function pwTempField(id){
+  return `<div class="field" style="margin-top:10px"><label for="${id}">Password temporanea <span class="tiny muted">(facoltativa)</span></label>
+  <div class="vt"><input id="${id}" data-testid="${id}" type="text" autocomplete="off" placeholder="Lascia vuoto per inviare un link di accesso"><button class="btn" type="button" data-testid="${id}-gen" onclick="document.getElementById('${id}').value=genPwTemp()">Genera</button></div>
+  <div class="tiny muted" style="margin-top:4px">Almeno 8 caratteri con lettere e numeri. Vale <b>36 ore</b>: al primo accesso l'organizzatore dovrà sceglierne una nuova.</div></div>`;
 }
-function aoLink(nome, email, j){
+function genPwTemp(){ const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz', n = '23456789', r = x => x[crypto.getRandomValues(new Uint32Array(1))[0] % x.length]; let p = ''; for(let i=0;i<7;i++) p += r(a); return p.slice(0,4)+r(n)+r(n)+p.slice(4)+r(n); }
+function aoInvito(id){
+  openModal(`<div data-testid="org-access-modal"><h2>🔑 Accesso per ${esc(S.orgs[id].nome)}</h2><p class="small muted">Scegli come far entrare il titolare.</p>
+  <div class="card pad" style="margin-top:10px"><b>Link per scegliere la password</b><p class="tiny muted" style="margin:4px 0 8px">Vale 14 giorni. La password attuale resta valida finché non la cambia.</p><button class="btn" data-testid="org-access-link-btn" onclick="aoInvitoGo('${id}','')">Crea link</button></div>
+  <div class="card pad" style="margin-top:10px"><b>Password temporanea</b><p class="tiny muted" style="margin:4px 0 0">Sostituisce subito la password attuale e chiude le sessioni aperte.</p>${pwTempField('ai_pw')}<button class="btn pri" data-testid="org-access-pw-btn" onclick="aoInvitoGo('${id}', val('ai_pw'))">Imposta password temporanea</button></div></div>`);
+}
+async function aoInvitoGo(id, pw){
+  try{ const j = await api('POST','/admin/organizzatori/'+id+'/invito', pw?{passwordTemp:pw}:{}); aoLink(S.orgs[id].nome, j.destinatario, j, pw); }catch(e){ toast(e.message); }
+}
+function aoLink(nome, email, j, pw){
+  pw = pw || (j.passwordTemp ? val('ao_pw') : '');
+  if(j.passwordTemp){
+    const testo = `Accesso a OVIGO per ${nome}\nSito: ${j.loginUrl||location.origin}\nEmail: ${email}\nPassword temporanea: ${pw}\nVale fino al ${new Date(j.scade).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'})}: al primo accesso ti chiederemo di sceglierne una nuova.`;
+    openModal(`<div data-testid="org-cred-modal"><h2>✓ ${esc(nome)}</h2><p>Comunica queste credenziali a <b>${esc(email)}</b>. La password temporanea vale <b>36 ore</b> (fino al ${esc(new Date(j.scade).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'}))}); al primo accesso dovrà cambiarla.</p>
+    <textarea id="ao_cred" data-testid="org-cred-text" readonly style="min-height:120px;font-family:monospace;font-size:.85rem" onclick="this.select()">${esc(testo)}</textarea>
+    <div class="row" style="margin-top:12px;gap:10px"><button class="btn pri" data-testid="org-copy-cred-btn" onclick="navigator.clipboard.writeText(document.getElementById('ao_cred').value).then(()=>toast('Credenziali copiate'))">Copia credenziali</button><button class="btn" onclick="closeModal()">Fatto</button></div></div>`);
+    return;
+  }
   openModal(`<div data-testid="org-link-modal"><h2>✓ ${esc(nome)}</h2><p>${j.email?`Abbiamo inviato a <b>${esc(email)}</b> l'email per scegliere la password.`:`L'invio delle email non è ancora attivo: manda tu questo link a <b>${esc(email)}</b> (WhatsApp o email).`} Il link vale 14 giorni.</p>
   <div class="vt" style="margin-top:10px"><input id="ao_link" data-testid="org-invite-link" readonly value="${esc(j.link)}" onclick="this.select()"><button class="btn pri" data-testid="org-copy-link-btn" onclick="navigator.clipboard.writeText(document.getElementById('ao_link').value).then(()=>toast('Link copiato'))">Copia</button></div>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="closeModal()">Fatto</button></div></div>`);

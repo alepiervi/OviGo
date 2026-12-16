@@ -115,3 +115,4 @@ td .vt input{min-width:70px;max-width:110px}
 @keyframes hbCap{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media(max-width:600px){.hero.has-bg{padding:40px 0 84px;min-height:0}.hb-caption{right:12px;left:12px;bottom:14px;align-items:center}.hero-bg::after{background:linear-gradient(180deg,rgba(9,40,48,.78),rgba(9,40,48,.7))}}
 @media(prefers-reduced-motion:reduce){.hb-slide{transition:opacity .01s}.hb-slide.on{transform:none}}
+#mbox:has(#force-pw)>.x{display:none}
