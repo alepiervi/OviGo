@@ -811,7 +811,7 @@ def deny(msg="Operazione non consentita"):
 
 
 PAY_FIELDS = ["pagato", "versamenti"]
-U_PROTECTED = ["ruolo", "orgId", "email", "emailVerificata", "permessi", "toursPrivati", "creatoDa"]
+U_PROTECTED = ["ruolo", "orgId", "email", "emailVerificata", "permessi", "toursPrivati", "creatoDa", "titolare", "disattivato"]
 
 
 def keep(new: dict, old: Optional[dict], fields):
@@ -894,6 +894,9 @@ async def check_write(ctx: Ctx, c: str, old: Optional[dict], new: dict) -> dict:
         is_org = bool(org) and (new.get("orgId") == org or new.get("rivenditoreOrgId") == org or org_of_tour(ctx, tid) or
                                 (old and (old.get("orgId") == org or org_of_tour(ctx, old.get("tourId")))))
         if is_org:
+            perm = (ctx.u or {}).get("permessi")
+            if isinstance(perm, dict) and not perm.get("pagamenti") and old:
+                keep(new, old, PAY_FIELDS)
             return new
         if not old:
             if new.get("userId") != uid:
@@ -943,7 +946,7 @@ async def check_write(ctx: Ctx, c: str, old: Optional[dict], new: dict) -> dict:
             new["creatoDa"] = "organizzatore"
             new.pop("orgId", None)
             return new
-        manager = ctx.ruolo == "organizzatore" and not (ctx.u or {}).get("permessi")
+        manager = ctx.ruolo == "organizzatore" and (ctx.u or {}).get("permessi") is None
         if manager and org and new.get("orgId") == org and new.get("ruolo") in ("accompagnatore", "organizzatore") and \
                 (not old or (old.get("orgId") == org and old.get("ruolo") in ("accompagnatore", "organizzatore") and not old.get("titolare"))):
             if old:
@@ -1941,7 +1944,7 @@ async def _need_org_manager(request: Request) -> tuple:
     u = await need_user(request)
     if u.get("ruolo") == "admin":
         return u, None
-    if u.get("ruolo") != "organizzatore" or not u.get("orgId") or u.get("permessi"):
+    if u.get("ruolo") != "organizzatore" or not u.get("orgId") or u.get("permessi") is not None:
         raise HTTPException(403, "Solo il titolare dell'agenzia può gestire il team")
     return u, u["orgId"]
 

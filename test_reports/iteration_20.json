@@ -1,0 +1,40 @@
+{
+  "summary": "Iter 20: retest of the iter19 team fixes. Backend: new tests/test_ovigo_iter20_team_fixes.py (24 tests) plus the iter19 suite (26 tests). 48 of 50 pass, and every iter19 test now passes, including the two that failed before. Verified: PUT /doc/users gives 403 when a limited collaborator edits another member (ruolo or permessi escalation), a peer's permessi, or the titolare; a collaborator with full permessi also gets 403. A collaborator's self-edit keeps ruolo and permessi. The manager (stefania) can edit a member's compenso and permessi, but titolare and disattivato are kept, and she cannot edit another agency's owner. u_org1, u_org2 and u_org3 all have titolare:true. Self-target /accesso and /disattiva return 400. The titolare is not listed in /org/membri. /pagamenti richiesta|dichiara|conferma|annulla return 403 for a collaborator without pagamenti; a collaborator with pagamenti and stefania are not blocked; giulia's richiesta then annulla works. Frontend: a collaborator (prezzi=false) logs in with the temp pw, sees the force modal, changes the pw and lands on #crm. Its dashboard has no Venduto/incassato or Commissione OVIGO KPI and no Venduto column, there is no 'Team e accessi' link, and crmTeam shows only the 'Solo il titolare' notice. An accompagnatore with a temp pw lands on #staff after the change. Stefania's team page does not list her own row; the perm checkbox toggles and persists (it was restored afterwards); setAcc compenso saves. 2 new issues remain.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "PUT /api/doc/users/{own id}", "issue": "The self-edit branch keeps only U_PROTECTED, and that list does not include 'titolare' or 'disattivato'. A collaborator can set titolare:true on its own doc. _membro then returns 404 for it, so the manager can no longer reset its access or disable it, and it disappears from the manageable rows. Fix: add 'titolare' and 'disattivato' to U_PROTECTED, or keep them in the self branch.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "PUT /api/doc/bookings/{id}", "issue": "A collaborator without permessi.pagamenti can still change a booking's pagato or versamenti through the doc API, because in check_write the bookings is_org branch returns new unchanged. This bypasses the new pagamenti enforcement. Suggestion: when need_perm('pagamenti') fails, keep PAY_FIELDS (and maybe stato) from old."},
+      {"endpoint": "GET /api/sync", "issue": "prezzi=false is enforced only in the UI: prices, totals and pagato are still returned to the collaborator. Acceptable if that is intended."},
+      {"endpoint": "check_write users manager / _need_org_manager", "issue": "The manager test is 'not permessi', so a member with permessi == {} counts as manager. Creation always sets the 3 keys, so this cannot be reached today, but a check on titolare or permessi is None would be more robust."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "crmAccompagnatori (collaborator)", "issue": "A collaborator still sees editable compenso inputs, indisponibilità +Aggiungi and the pay buttons. When it edits compenso, the backend returns 403 (the DB is unchanged) but the UI shows the 'Salvato' toast. setAcc toasts 'Salvato' whatever the result. Hide or disable these controls when me().permessi is set, and do not show 'Salvato' after a failed save.", "selector": "input[onchange^=setAcc]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "CRM Dashboard as a prezzi=false collaborator", "issues": ["The 'Partenze imminenti e rischi' table's Motivi column still shows money ('€ 11.495 da incassare'). 'Bonifici dei clienti' stays in the sidebar for a collaborator with pagamenti=false."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ovigo_iter20_team_fixes.py", "/app/backend/tests/test_ovigo_iter19_team.py", "/app/test_reports/pytest/iter20.xml"],
+  "action_items": [
+    "HIGH: protect 'titolare' (and 'disattivato') in the users self-edit branch of check_write (add them to U_PROTECTED).",
+    "Enforce permessi.pagamenti on PUT /doc/bookings: keep pagato, versamenti and the paid flags for a collaborator without pagamenti.",
+    "crmAccompagnatori: hide or disable compenso, indisponibilità and pay controls for collaborators; make setAcc show the error and not 'Salvato'.",
+    "Hide the money text in the dashboard risk 'Motivi' when !can('prezzi'); consider hiding 'Bonifici dei clienti' when !can('pagamenti')."
+  ],
+  "critical_code_review_comments": [
+    "U_PROTECTED is missing titolare and disattivato (self-escalation and protection from the manager).",
+    "The bookings doc write path skips need_perm('pagamenti').",
+    "The manager test uses the truthiness of permessi; titolare would be a better signal."
+  ],
+  "updated_files": ["/app/backend/tests/test_ovigo_iter20_team_fixes.py"],
+  "success_rate": {"backend": "96% (48/50)", "frontend": "100% of the requested fixes verified; 1 new medium UI issue"},
+  "seed_data_creation": "TEST_ collaborators and accompagnatori created via /api/org/membri in o_sole, all disabled at the end: the pytest-created ones by the fixture teardown, plus UI ones u7faa33029887db and u7faa347260b564. No demo user was modified. Booking pagato and the collab titolare flag were restored inside the tests.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=... pytest tests/test_ovigo_iter20_team_fixes.py tests/test_ovigo_iter19_team.py -p no:xdist. The expected failures are test_collab_cannot_self_set_titolare and test_collab_no_perm_doc_bookings_payment_bypass. Elena's email is elena@camminieborghi.demo. UI: openAuth('login'), #lg_mail/#lg_pw, doLogin(); force modal fp-new/fp-confirm/fp-save-btn; navigate to a CRM section with UI.sub='team'|'accompagnatori';renderAll()."
+}

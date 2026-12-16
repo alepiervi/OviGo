@@ -45,6 +45,10 @@
 ## Done (2026-12, iteration 17-18) – Password temporanea organizzatori
 - Nuova società: obbligatori solo ragione sociale, nome, cognome, email del titolare
 - Password temporanea (36 ore, lettere+numeri, «Genera») alla creazione o da «🔑 Link accesso»; auth.mustChange/tempExp; al primo accesso finestra obbligatoria per sceglierne una nuova; API protette rispondono 403 finché non cambiata; scaduta → login rifiutato
+## Done (2026-12, iteration 19-20) – Team dell'agenzia
+- CRM «👥 Team e accessi» (solo titolare): crea collaboratori (permessi crea/prezzi/pagamenti, mansione) e accompagnatori (compenso, lingue) con password temporanea 36h o link; stato accesso, ultimo accesso, nuovo accesso, disattiva/riattiva
+- API /api/org/membri (GET/POST), /{id}/accesso, /{id}/disattiva; titolare backfill all'avvio; check_write: solo il titolare modifica i membri, campi protetti (ruolo, permessi, titolare, disattivato); permesso «pagamenti» applicato anche lato server
+- Nota: permesso «prezzi» nasconde i prezzi nell'interfaccia, i dati restano nel sync
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy
