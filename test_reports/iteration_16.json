@@ -1,0 +1,37 @@
+{
+  "summary": "Retested the iteration-15 follow-up fixes and ran regression. Backend: 111/111 pytest pass. That is the new tests/test_ovigo_iter16_visibility_links.py (12), test_ovigo_admin_orgs.py (19), and core/estratti/estratti_fixes/push/group_push (80). Photo-upload suites were skipped as requested. All 4 fixes are verified as working. (1) org-search: type 'vi', pause 1.5s, type 'aggi'. Focus stays on the input, the value is 'viaggi', and the rows filter live (3 of 5). After renderAll() and after changing the select filter, the value and the filter persist. (2) 'Verifica' from the Società organizzatrici section sends '✓ La tua azienda è stata verificata: …' to org:<id>. The button changes from 'btn sm pri' to an outlined 'btn sm' Sospendi. Suspend with confirm sets the org back to Da verificare. (3) /api/sync: t_assisi (o_cammini, unverified) is hidden from anon, from a client without a booking (giulia) and from another agency (stefania). Its redacted bookings are also hidden from anon. Admin sees it. Roberto, who has a booking, still sees it in his client area and on the tour page. A new unverified TEST org: the owner sees its own published tour and others don't. After admin verify, anon and clients see it; after suspend it is hidden again. A client can't create a booking on t_assisi (403). (4) The invite link from POST /api/admin/organizzatori and /invito starts with the preview host I called (REACT_APP_BACKEND_URL), and the token works with /api/auth/reset. UI regression: home, search, tour page, booking modal (giulia), client area, CRM (stefania), admin estratti, notifications and the tour list all load. No JS errors. But a NEW SECURITY ISSUE was found in the origin-based links: password-reset poisoning.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "base_url()/request_origin() used by POST /api/auth/forgot, /api/admin/organizzatori(/invito), user invites, verification emails", "issue": "The link host comes from the client-supplied Origin header, which is not validated. Reproduced: POST /api/admin/organizzatori/{id}/invito with 'Origin: https://evil.example' returns link 'https://evil.example/#reset-<valid token>'. /api/auth/forgot needs no login, so an attacker can send it with a forged Origin for any victim email. Once Brevo is enabled, the victim gets a genuine OVIGO email whose reset link sends the token to the attacker's domain: account takeover (admin included). The middleware also stores any request's Origin in _LAST_ORIGIN, and base_url(None) uses that for every notification email, so one forged request poisons links in other users' emails until the next request. X-Forwarded-Host is NOT exploitable: the ingress overrides it.", "priority": "HIGH"}
+    ],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Admin org-search", "issue": "Typing no longer loses focus, but any re-render while typing still drops focus. The background syncNow every 15s calls scheduleRender -> renderAll when there are changes. The value and the filter are kept. Low impact.", "selector": "[data-testid=org-search]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Booking modal", "issues": ["Participants' birth dates use the browser's native date picker (mm/dd/yyyy), not an Italian-formatted picker. This was already there before this change."]},
+      {"screen": "Admin > Tour", "issues": ["A Viaggi del Sole 'Bozza' tour with an EMPTY title (sab 9 gen 2027) is in the list. It is probably a leftover from earlier testing. Check it and remove it if it is test data."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ovigo_iter16_visibility_links.py", "/app/backend/tests/test_ovigo_admin_orgs.py", "/app/test_reports/pytest/pytest_iter16.xml"],
+  "action_items": [
+    "SECURITY: stop trusting the raw Origin header for email links. Options: (a) require PUBLIC_URL in production and fail fast if it is empty while Brevo is on; (b) allow request_origin() only if it is in an allow-list (env ALLOWED_ORIGINS / CORS_ORIGINS, not '*'); (c) prefer the ingress-set Host / X-Forwarded-Host over Origin. Remove the _LAST_ORIGIN global, or update it only from allow-listed hosts.",
+    "Optional: keep focus on org-search during background re-renders (re-focus and restore the caret in postRender if it was the active element).",
+    "Optional: clean up the untitled Bozza tour of Viaggi del Sole and the 2 TEST_UI orgs left over from iteration 15 (o7f70a4e4e497f9, o7f71a1abb3ebe9)."
+  ],
+  "critical_code_review_comments": [
+    "server.py request_origin(): the Origin header is attacker-controlled. Used to build password-reset links = classic reset-link poisoning.",
+    "server.py remember_origin middleware: a process-global, last-writer-wins value is shared across all requests and users. It is not safe with multiple workers and can be poisoned.",
+    "server.py line ~1764 viewAdmin: the built-in sub==='organizzatori' branch is dead code, because ADMIN_SECTIONS.organizzatori overrides it.",
+    "server.py is 2000+ lines and index.html is 4670 lines. Consider splitting them."
+  ],
+  "updated_files": ["/app/backend/tests/test_ovigo_iter16_visibility_links.py"],
+  "success_rate": {"backend": "100% functional (111/111); 1 security issue", "frontend": "100% of requested fixes verified"},
+  "seed_data_creation": "Created TEST_Iter16 / TEST_UI16 / TEST_poison orgs, their titolare users and one TEST tour. All were deleted by id. o_cammini stays unverified. DELETE /api/admin/demo was not run. No photo uploads.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Admin orgs section: in the browser, run go('admin') then UI.sub='organizzatori'; renderAll() (go('admin','organizzatori') does NOT work). Login: evaluate openAuth('login'), fill #lg_mail/#lg_pw, doLogin(). Roberto (roberto.ferrara@demo.it / Ovigo2026!) has a booking on t_assisi (o_cammini). To retest the security fix, send POST /api/admin/organizzatori/{id}/invito with the header 'Origin: https://evil.example' and assert the link does NOT start with evil.example. Admin main panel selector: '.app > .main'."
+}

@@ -38,6 +38,10 @@
 - CRM «🧾 Estratti conto agenzie» (da pagare / da ricevere, segna pagato) + sezione admin
 ## Done (2026-12, iteration 13-14) – Sfondo della hero a foto
 - Home: sfondo della hero con foto a tutto schermo in dissolvenza e zoom lento (heroBg/heroBgGo, HERO_SLIDES), copertine dei viaggi pubblicati per prime, didascalia cliccabile e pallini; overlay scuro per leggibilità
+## Done (2026-12, iteration 15-16) – Admin crea società organizzatrici
+- POST /api/admin/organizzatori (società + titolare organizzatore + link invito 14 gg), POST /api/admin/organizzatori/{id}/invito (nuovo link senza toccare la password)
+- Admin «🏢 Società organizzatrici»: elenco, ricerca, filtri, crea, verifica/sospendi (notifica), link di accesso copiabile
+- Sicurezza: /api/sync non espone tour pubblicati di società non verificate; link nelle email costruiti dall'host instradato (non dall'header Origin), PUBLIC_URL vuoto
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy

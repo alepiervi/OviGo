@@ -141,13 +141,11 @@ _LAST_ORIGIN = {"url": ""}
 
 
 def request_origin(request: Request) -> str:
-    o = request.headers.get("origin")
-    if o and o.startswith("http"):
-        return o.rstrip("/")
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
-    if host and not host.startswith(("localhost", "127.", "0.0.0.0")):
-        return f"{request.headers.get('x-forwarded-proto', 'https').split(',')[0]}://{host.split(',')[0]}"
-    return ""
+    # solo l'host instradato dall'ingress: l'header Origin lo sceglie il client e non è affidabile per i link nelle email
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0].strip().lower()
+    if not re.fullmatch(r"[a-z0-9.-]+(:\d+)?", host) or host.startswith(("localhost", "127.", "0.0.0.0", "10.", "192.168.")):
+        return ""
+    return f"https://{host}"
 
 
 def base_url(request: Optional[Request]) -> str:
