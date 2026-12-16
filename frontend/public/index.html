@@ -2459,7 +2459,7 @@ async function answerInvite(bid, ri, oi, yes){
 
 /* ---- bozze e promemoria ---- */
 function closeModal(){
-  if(MUST_CHANGE && document.getElementById('force-pw')) return;
+  if(MUST_CHANGE && document.querySelector('#modal.on #force-pw')) return;
   const b = UI.bk, u = me();
   if(b && u && u.ruolo==='cliente' && b.step>=1){
     try{ syncBk(); }catch(e){}
@@ -3785,7 +3785,7 @@ async function api(method, path, body){
   catch(e){ const err = new Error('Connessione al server non riuscita'); err.status = 0; throw err; }
   let j = null; try{ j = await r.json(); }catch(e){}
   if(r.status===401 && tk && tk===TOKEN && path!=='/auth/login'){ setToken(''); CUR=''; }
-  if(r.status===403 && tk && j && /password temporanea/.test(j.detail||'') && !document.getElementById('force-pw')) forcePwModal();
+  if(r.status===403 && tk && j && /password temporanea/.test(j.detail||'') && !document.querySelector('#modal.on #force-pw')) forcePwModal();
   if(!r.ok){ const err = new Error((j && (typeof j.detail==='string' ? j.detail : 'Dati non validi')) || ('Errore '+r.status)); err.status = r.status; throw err; }
   return j;
 }
@@ -4617,16 +4617,16 @@ async function aoSalva(btn){
   try{ const j = await api('POST','/admin/organizzatori', body); await syncNow(true); aoLink(body.org.nome, body.titolare.email, j); }
   catch(e){ toast(e.message); btn.disabled = false; }
 }
-function pwTempField(id){
-  return `<div class="field" style="margin-top:10px"><label for="${id}">Password temporanea <span class="tiny muted">(facoltativa)</span></label>
-  <div class="vt"><input id="${id}" data-testid="${id}" type="text" autocomplete="off" placeholder="Lascia vuoto per inviare un link di accesso"><button class="btn" type="button" data-testid="${id}-gen" onclick="document.getElementById('${id}').value=genPwTemp()">Genera</button></div>
+function pwTempField(id, obbl){
+  return `<div class="field" style="margin-top:10px"><label for="${id}">Password temporanea ${obbl?'':'<span class="tiny muted">(facoltativa)</span>'}</label>
+  <div class="vt"><input id="${id}" data-testid="${id}" type="text" autocomplete="off" placeholder="${obbl?'Scrivi una password o premi Genera':'Lascia vuoto per inviare un link di accesso'}"><button class="btn" type="button" data-testid="${id}-gen" onclick="document.getElementById('${id}').value=genPwTemp()">Genera</button></div>
   <div class="tiny muted" style="margin-top:4px">Almeno 8 caratteri con lettere e numeri. Vale <b>36 ore</b>: al primo accesso l'organizzatore dovrà sceglierne una nuova.</div></div>`;
 }
 function genPwTemp(){ const a = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz', n = '23456789', r = x => x[crypto.getRandomValues(new Uint32Array(1))[0] % x.length]; let p = ''; for(let i=0;i<7;i++) p += r(a); return p.slice(0,4)+r(n)+r(n)+p.slice(4)+r(n); }
 function aoInvito(id){
   openModal(`<div data-testid="org-access-modal"><h2>🔑 Accesso per ${esc(S.orgs[id].nome)}</h2><p class="small muted">Scegli come far entrare il titolare.</p>
   <div class="card pad" style="margin-top:10px"><b>Link per scegliere la password</b><p class="tiny muted" style="margin:4px 0 8px">Vale 14 giorni. La password attuale resta valida finché non la cambia.</p><button class="btn" data-testid="org-access-link-btn" onclick="aoInvitoGo('${id}','')">Crea link</button></div>
-  <div class="card pad" style="margin-top:10px"><b>Password temporanea</b><p class="tiny muted" style="margin:4px 0 0">Sostituisce subito la password attuale e chiude le sessioni aperte.</p>${pwTempField('ai_pw')}<button class="btn pri" data-testid="org-access-pw-btn" onclick="if(!val('ai_pw')){toast('Scrivi o genera la password temporanea');return;} aoInvitoGo('${id}', val('ai_pw'))">Imposta password temporanea</button></div></div>`);
+  <div class="card pad" style="margin-top:10px"><b>Password temporanea</b><p class="tiny muted" style="margin:4px 0 0">Sostituisce subito la password attuale e chiude le sessioni aperte.</p>${pwTempField('ai_pw',true)}<button class="btn pri" data-testid="org-access-pw-btn" onclick="if(!val('ai_pw')){toast('Scrivi o genera la password temporanea');return;} aoInvitoGo('${id}', val('ai_pw'))">Imposta password temporanea</button></div></div>`);
 }
 async function aoInvitoGo(id, pw){
   try{ const j = await api('POST','/admin/organizzatori/'+id+'/invito', pw?{passwordTemp:pw}:{}); aoLink(S.orgs[id].nome, j.destinatario, j, pw); }catch(e){ toast(e.message); }

@@ -42,6 +42,9 @@
 - POST /api/admin/organizzatori (società + titolare organizzatore + link invito 14 gg), POST /api/admin/organizzatori/{id}/invito (nuovo link senza toccare la password)
 - Admin «🏢 Società organizzatrici»: elenco, ricerca, filtri, crea, verifica/sospendi (notifica), link di accesso copiabile
 - Sicurezza: /api/sync non espone tour pubblicati di società non verificate; link nelle email costruiti dall'host instradato (non dall'header Origin), PUBLIC_URL vuoto
+## Done (2026-12, iteration 17-18) – Password temporanea organizzatori
+- Nuova società: obbligatori solo ragione sociale, nome, cognome, email del titolare
+- Password temporanea (36 ore, lettere+numeri, «Genera») alla creazione o da «🔑 Link accesso»; auth.mustChange/tempExp; al primo accesso finestra obbligatoria per sceglierne una nuova; API protette rispondono 403 finché non cambiata; scaduta → login rifiutato
 ## Backlog
 - Messaggi programmati inviati dal server (oggi partono solo quando l'agenzia ha il CRM aperto)
 - P1: add BREVO_API_KEY, MAIL_FROM (emails), CLOUDINARY_URL (photos), PUBLIC_URL after deploy

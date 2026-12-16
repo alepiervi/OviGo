@@ -1,0 +1,30 @@
+{
+  "summary": "Iter 18 retest of the iter-17 fixes for the temp-password flow, frontend focus plus a few API spot checks. (1) Reload-then-save path run 5/5 times with varied waits (3-10s before reload, 2-7s after): set temp pw via admin invito, log in as ugo.testpw, force-pw-modal shown, reload, modal shown again, save new pw. Every run ended logged in as organizzatore on #crm with the Dashboard visible and TOKEN set. Only toast: 'Password aggiornata: benvenuto!'. No 'Accedi per continuare', no 'Area riservata'. (2) Temp-pw login kept open 12s behind the modal: the only toast was 'Ciao Ugo!', with no 'Operazione non consentita'. (3) org-access-modal with an empty field: toast 'Scrivi o genera la password temporanea', modal stays open, zero /invito requests. (4) mustChange token: /api/sync 200 (anonymous), /api/accesso-privato returns the same response as anonymous (404 'Codice non valido', no 403), PUT /api/doc/orgs 403 'Devi cambiare la password temporanea prima di continuare', /api/auth/me 200. (5) Regression: UI logins for stefania (#crm), giulia (cliente) and admin (#admin) work and show no force modal. POST /auth/password for a normal user without old pw or with a wrong old pw returns 400 'La password attuale non è corretta'.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "openModal/closeModal + forcePwModal", "issue": "closeModal only removes the .on class and leaves the mbox innerHTML in place. The hidden #force-pw element stays in the DOM after the password is saved. Checks like api() L3788 '!document.getElementById(\"force-pw\")' then see a stale element and will not reopen the modal on a later 403 'password temporanea' in the same page session. Low impact: afterAuth opens it explicitly on mustChange login. Suggest checking '#modal.on #force-pw' instead.", "selector": "#force-pw", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "org-access-modal", "issues": ["The ai_pw field label still says '(facoltativa)' and the placeholder still says 'Lascia vuoto per inviare un link di accesso'. Both now contradict the new behavior, where an empty field shows a 'Scrivi o genera…' toast. Update the label and placeholder in pwTempField for this modal."]},
+      {"screen": "force-pw-modal backdrop", "issues": ["During a temp-pw session the header behind the modal shows 'Accedi / Registrati' as if logged out. This is cosmetic only."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional: update the ai_pw label and placeholder in org-access-modal ('facoltativa' / 'Lascia vuoto per inviare un link').",
+    "Optional: use '#modal.on #force-pw' for the open-check in api() and closeModal, or clear mbox on close."
+  ],
+  "critical_code_review_comments": [
+    "api() now captures tk and clears the token only if tk===TOKEN, which fixes the race (verified 5/5).",
+    "maintTick and checkReminders are gated on MUST_CHANGE. The save toast is suppressed while MUST_CHANGE is set.",
+    "No profile 'change password' UI exists in index.html; only the backend enforces the old password."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (spot checks all pass)", "frontend": "100% of requested fixes verified"},
+  "seed_data_creation": "None. TEST_PW Viaggi titolare ugo.testpw@example.com was reset to temp password Temp4567x (mustChange) at the end, the same state as given. Demo agencies were untouched. The stefania password-change attempts were rejected (400), so nothing changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Org id for TEST_PW Viaggi is o7f8eb751f8cadd. Set a temp pw with POST /api/admin/organizzatori/o7f8eb751f8cadd/invito {passwordTemp}. Use aoInvito(id) to open org-access-modal directly; the org-invito button is not on the admin landing tab. Capture toasts with a MutationObserver on #toast. The hidden #force-pw stays in the DOM, so check visibility with '#modal.on #force-pw'."
+}
