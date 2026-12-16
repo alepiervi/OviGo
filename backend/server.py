@@ -1787,6 +1787,71 @@ async def cron_estratti(request: Request):
     return {"ok": True}
 
 
+# ------------------------------------------------------------------ admin: creazione società organizzatrici
+ORG_CAMPI = ("nome", "categoria", "network", "rete", "cellulare", "telefono", "piva", "cf", "pec", "indirizzo", "cap", "citta", "provincia", "regione", "sito", "licenza")
+
+
+async def _invito_titolare(u: dict, org: dict, request: Request) -> str:
+    if await db.auth.find_one({"_id": u["id"]}):
+        tok = secrets.token_urlsafe(32)
+        await db.auth.update_one({"_id": u["id"]}, {"$set": {"reset": {"token": tok, "exp": now_ms() + 14 * 864e5}}})
+    else:
+        tok = await create_auth(u["id"], u["email"], None, invite_days=14)
+    link = f"{base_url(request)}/#reset-{tok}"
+    fire(send_mail(u["email"], u.get("nome", ""), f"OVIGO ha creato l'account di {org.get('nome', '')}",
+                   mail_html(f"Benvenuto in OVIGO, {u.get('nome', '')}",
+                             f"OVIGO ha attivato la società organizzatrice «{org.get('nome', '')}» e ti ha indicato come titolare. "
+                             "Scegli la tua password per entrare nel gestionale: il link vale 14 giorni.", link, "Scegli la password")))
+    return link
+
+
+@app.post("/api/admin/organizzatori")
+async def admin_crea_org(request: Request):
+    await need_admin(request)
+    b = await json_obj(request)
+    org, tit = b.get("org") or {}, b.get("titolare") or {}
+    if not isinstance(org, dict) or not isinstance(tit, dict):
+        raise HTTPException(400, "Dati non validi")
+    o = {k: str(org.get(k) or "").strip()[:200] for k in ORG_CAMPI}
+    for k, lbl in (("nome", "nome della società"), ("cellulare", "cellulare"), ("indirizzo", "indirizzo"), ("regione", "regione")):
+        if not o[k]:
+            raise HTTPException(400, f"Compila il campo obbligatorio: {lbl}")
+    nome, cognome = str(tit.get("nome") or "").strip()[:80], str(tit.get("cognome") or "").strip()[:80]
+    email = str(tit.get("email") or "").strip().lower()
+    if not nome or not cognome or not email_ok(email):
+        raise HTTPException(400, "Compila nome, cognome ed email del titolare")
+    if await email_taken(email) or await db.users.find_one({"email": email}):
+        raise HTTPException(409, "Esiste già un account con questa email")
+    if o["piva"] and await db.orgs.find_one({"piva": o["piva"]}):
+        raise HTTPException(409, "Esiste già una società con questa partita IVA")
+    verificato = bool(b.get("verificato"))
+    o.update({"id": new_id("o"), "referente": f"{nome} {cognome}", "email": email, "rete": o["rete"] if o["rete"] in ("indipendente", "affiliata") else "indipendente",
+              "categoria": o["categoria"] or "Agenzia di viaggi", "verificato": verificato, "creataDaAdmin": True, "createdAt": iso_now()})
+    if verificato:
+        o["verificatoIl"] = iso_now()
+    await put("orgs", o)
+    u = {"id": new_id("u"), "nome": nome, "cognome": cognome, "email": email, "cellulare": o["cellulare"], "ruolo": "organizzatore", "orgId": o["id"],
+         "titolare": True, "emailVerificata": True, "profilo": {}, "createdAt": iso_now()}
+    await put("users", u)
+    link = await _invito_titolare(u, o, request)
+    await notify("org:" + o["id"], "Benvenuto in OVIGO! Completa l'anagrafica, i documenti e le coordinate bancarie della società." +
+                 ("" if verificato else " I tuoi viaggi saranno visibili ai clienti dopo la verifica."))
+    return {"ok": True, "orgId": o["id"], "userId": u["id"], "link": link, "email": bool(BREVO_API_KEY)}
+
+
+@app.post("/api/admin/organizzatori/{oid}/invito")
+async def admin_invito_org(oid: str, request: Request):
+    await need_admin(request)
+    org = await raw_get("orgs", oid)
+    if not org:
+        raise HTTPException(404, "Società non trovata")
+    u = await db.users.find_one({"orgId": oid, "ruolo": "organizzatore", "titolare": True}) or await db.users.find_one({"orgId": oid, "ruolo": "organizzatore"}, sort=[("createdAt", 1)])
+    if not u:
+        raise HTTPException(404, "Nessun titolare per questa società")
+    u["id"] = u["_id"]
+    return {"ok": True, "link": await _invito_titolare(u, org, request), "email": bool(BREVO_API_KEY), "destinatario": u["email"]}
+
+
 # ------------------------------------------------------------------ notifica a tutto il gruppo di un viaggio
 async def group_recipients(tid: str) -> set:
     ids = set()

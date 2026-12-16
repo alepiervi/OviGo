@@ -4557,6 +4557,60 @@ async function esPdf(id){
 }
 ADMIN_SECTIONS.estratti = ['🧾 Estratti conto agenzie', ()=>estrattiPagina(null)];
 
+/* ---------- Admin: società organizzatrici ---------- */
+function adminOrgs(){
+  const q = (UI.aoQ||'').toLowerCase().trim(), f = UI.aoF||'';
+  const titolare = o => Object.values(S.users).find(u=>u.orgId===o.id && u.ruolo==='organizzatore' && u.titolare) || Object.values(S.users).find(u=>u.orgId===o.id && u.ruolo==='organizzatore');
+  let list = Object.values(S.orgs).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+  if(f) list = list.filter(o=> f==='da' ? !o.verificato : f==='ok' ? o.verificato : o.rete===f);
+  if(q) list = list.filter(o=>[o.nome,o.referente,o.email,o.citta,o.regione,o.piva].join(' ').toLowerCase().includes(q));
+  const rows = list.map(o=>{ const tit = titolare(o), nt = orgTours(o.id).length;
+    return `<tr data-testid="org-row-${o.id}"><td><b>${esc(o.nome)}</b><div class="tiny muted">${esc(o.categoria||'')}${o.piva?' · P.IVA '+esc(o.piva):''}</div></td>
+    <td class="small">${esc(o.referente||'')}<div class="tiny muted">${esc(o.email||'')} ${esc(o.cellulare||'')}</div></td>
+    <td class="small">${esc([o.citta,o.regione].filter(Boolean).join(', '))}</td>
+    <td><span class="badge ${o.rete==='affiliata'?'blue':''}">${o.rete==='affiliata'?'Affiliata':'Indipendente'}</span></td>
+    <td class="num">${nt}</td>
+    <td><span class="badge ${o.verificato?'green':'amber'}" data-testid="org-stato-${o.id}">${o.verificato?'Verificata':'Da verificare'}</span></td>
+    <td class="num" style="white-space:nowrap"><button class="btn sm ${o.verificato?'ghost':'pri'}" data-testid="org-verifica-${o.id}" onclick="aoVerifica('${o.id}',${!o.verificato})">${o.verificato?'Sospendi':'Verifica'}</button> ${tit?`<button class="btn sm" data-testid="org-invito-${o.id}" title="Nuovo link per scegliere la password" onclick="aoInvito('${o.id}')">🔑 Link accesso</button>`:''}</td></tr>`; });
+  return `<div class="row between" style="flex-wrap:wrap;gap:10px"><h2 style="margin:0">🏢 Società organizzatrici</h2><button class="btn pri" data-testid="org-new-btn" onclick="aoNuova()">+ Nuova società organizzatrice</button></div>
+  <p class="small muted">Crea le agenzie e i tour operator che organizzano i viaggi: OVIGO crea la società e l'account del titolare, che riceve il link per scegliere la password ed entrare nel gestionale.</p>
+  <div class="row" style="gap:10px;margin:12px 0;flex-wrap:wrap"><input data-testid="org-search" placeholder="Cerca per nome, referente, email, città, P.IVA" value="${esc(UI.aoQ||'')}" oninput="UI.aoQ=this.value;clearTimeout(window._aoq);window._aoq=setTimeout(renderAll,300)" style="max-width:360px">
+  <select data-testid="org-filter" style="max-width:220px" onchange="UI.aoF=this.value;renderAll()">${[['','Tutte'],['da','Da verificare'],['ok','Verificate'],['affiliata','Affiliate'],['indipendente','Indipendenti']].map(([k,l])=>`<option value="${k}" ${f===k?'selected':''}>${l}</option>`).join('')}</select></div>
+  ${rows.length?admTable(['Società','Titolare','Sede','Rete','Viaggi','Stato',''], rows):'<div class="empty">Nessuna società trovata.</div>'}`;
+}
+function aoNuova(){
+  const f = (id, l, o={}) => `<div class="field"><label for="${id}">${l}</label><input id="${id}" data-testid="${id}" ${o.type?`type="${o.type}"`:''} placeholder="${esc(o.ph||'')}"></div>`;
+  openModal(`<div data-testid="org-new-modal"><h2>Nuova società organizzatrice</h2><p class="small muted">I campi con * sono obbligatori. Il resto dell'anagrafica (documenti, polizza, coordinate bancarie) lo completa il titolare dal suo gestionale.</p>
+  <h3 style="margin-top:14px">Società</h3>
+  <div class="grid g2">${f('ao_nome','Ragione sociale / nome *',{ph:'Es. Viaggi Rossi srl'})}<div class="field"><label>Categoria</label><select id="ao_cat" data-testid="ao_cat"><option>Agenzia di viaggi</option><option>Tour operator</option><option>Associazione / altro</option><option>Influencer / travel creator</option></select></div>
+  ${f('ao_piva','Partita IVA')}${f('ao_pec','PEC',{type:'email'})}${f('ao_cell','Cellulare *',{type:'tel'})}${f('ao_ind','Indirizzo *',{ph:'Via, numero'})}${f('ao_citta','Città')}${f('ao_reg','Regione *')}
+  ${f('ao_net','Network di appartenenza',{ph:'Se fa parte di un network'})}<div class="field"><label>Tipo di adesione</label><select id="ao_rete" data-testid="ao_rete"><option value="indipendente">Agenzia indipendente</option><option value="affiliata">Agenzia affiliata OVIGO (vende anche i tour della rete)</option></select></div></div>
+  <h3 style="margin-top:14px">Titolare (accede al gestionale)</h3>
+  <div class="grid g3">${f('ao_tn','Nome *')}${f('ao_tc','Cognome *')}${f('ao_te','Email *',{type:'email'})}</div>
+  <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:8px"><input type="checkbox" id="ao_ver" data-testid="ao_ver" checked style="width:auto"> Società già verificata (i suoi viaggi possono essere pubblicati subito)</label>
+  <div class="row" style="margin-top:16px;gap:10px"><button class="btn pri" data-testid="ao-save-btn" onclick="aoSalva(this)">Crea società e invia l'invito</button><button class="btn ghost" onclick="closeModal()">Annulla</button></div></div>`);
+}
+async function aoSalva(btn){
+  const body = {org:{nome:val('ao_nome'), categoria:val('ao_cat'), piva:val('ao_piva'), pec:val('ao_pec'), cellulare:val('ao_cell'), indirizzo:val('ao_ind'), citta:val('ao_citta'), regione:val('ao_reg'), network:val('ao_net'), rete:val('ao_rete')},
+    titolare:{nome:val('ao_tn'), cognome:val('ao_tc'), email:val('ao_te')}, verificato:checked('ao_ver')};
+  btn.disabled = true;
+  try{ const j = await api('POST','/admin/organizzatori', body); await syncNow(true); aoLink(body.org.nome, body.titolare.email, j); }
+  catch(e){ toast(e.message); btn.disabled = false; }
+}
+async function aoInvito(id){
+  try{ const j = await api('POST','/admin/organizzatori/'+id+'/invito'); aoLink(S.orgs[id].nome, j.destinatario, j); }catch(e){ toast(e.message); }
+}
+function aoLink(nome, email, j){
+  openModal(`<div data-testid="org-link-modal"><h2>✓ ${esc(nome)}</h2><p>${j.email?`Abbiamo inviato a <b>${esc(email)}</b> l'email per scegliere la password.`:`L'invio delle email non è ancora attivo: manda tu questo link a <b>${esc(email)}</b> (WhatsApp o email).`} Il link vale 14 giorni.</p>
+  <div class="vt" style="margin-top:10px"><input id="ao_link" data-testid="org-invite-link" readonly value="${esc(j.link)}" onclick="this.select()"><button class="btn pri" data-testid="org-copy-link-btn" onclick="navigator.clipboard.writeText(document.getElementById('ao_link').value).then(()=>toast('Link copiato'))">Copia</button></div>
+  <div class="row" style="margin-top:16px"><button class="btn" onclick="closeModal()">Fatto</button></div></div>`);
+}
+async function aoVerifica(id, ok){
+  if(!ok && !confirm('Sospendere la verifica? I viaggi della società non saranno più visibili ai clienti finché non la verifichi di nuovo.')) return;
+  await save('orgs', Object.assign({}, S.orgs[id], {verificato:ok})); toast(ok?'Società verificata':'Verifica sospesa'); renderAll();
+}
+ADMIN_SECTIONS.organizzatori = ['🏢 Società organizzatrici', adminOrgs];
+
 /* ---------- Organizzatore: notifica sul telefono a tutto il gruppo ---------- */
 const GP_INFO = {};
 const GP_MODELLI = [
