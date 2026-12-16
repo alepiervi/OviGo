@@ -801,6 +801,11 @@ async def sync(request: Request, since: int = 0):
 
 
 # ------------------------------------------------------------------ chi scrive cosa
+def need_perm(u: dict, k: str):
+    if u.get("ruolo") == "organizzatore" and isinstance(u.get("permessi"), dict) and not u["permessi"].get(k):
+        raise HTTPException(403, "Il tuo account non ha il permesso per questa operazione")
+
+
 def deny(msg="Operazione non consentita"):
     raise HTTPException(403, msg)
 
@@ -938,10 +943,12 @@ async def check_write(ctx: Ctx, c: str, old: Optional[dict], new: dict) -> dict:
             new["creatoDa"] = "organizzatore"
             new.pop("orgId", None)
             return new
-        if org and new.get("orgId") == org and new.get("ruolo") in ("accompagnatore", "organizzatore") and \
-                (not old or (old.get("orgId") == org and old.get("ruolo") in ("accompagnatore", "organizzatore"))):
+        manager = ctx.ruolo == "organizzatore" and not (ctx.u or {}).get("permessi")
+        if manager and org and new.get("orgId") == org and new.get("ruolo") in ("accompagnatore", "organizzatore") and \
+                (not old or (old.get("orgId") == org and old.get("ruolo") in ("accompagnatore", "organizzatore") and not old.get("titolare"))):
             if old:
-                keep(new, old, ["email"])
+                keep(new, old, ["email", "titolare", "disattivato"])
+            new.pop("titolare", None) if not old else None
             return new
         if org and old and ctx.user_level.get(old["id"]) == "org" and old.get("ruolo") == "cliente":
             keep(new, old, U_PROTECTED)
@@ -1343,6 +1350,7 @@ async def load_booking_for(ctx: Ctx, bid: str, need: str = "owner") -> dict:
 @app.post("/api/pagamenti/richiesta")
 async def pay_request(request: Request):
     u = await need_user(request)
+    need_perm(u, "pagamenti")
     ctx = await make_ctx(u)
     p = await request.json()
     b = await load_booking_for(ctx, p.get("bookingId", ""))
@@ -1369,6 +1377,7 @@ async def apply_declare(b: dict, vid: str, nota: str, chi: str):
 @app.post("/api/pagamenti/dichiara")
 async def pay_declare(request: Request):
     u = await need_user(request)
+    need_perm(u, "pagamenti")
     ctx = await make_ctx(u)
     p = await request.json()
     b = await load_booking_for(ctx, p.get("bookingId", ""))
@@ -1390,6 +1399,7 @@ def apply_effect(b: dict, v: dict):
 async def pay_confirm(request: Request):
     """parte = 'agenzia' (l'agenzia ha ricevuto la sua parte) oppure 'ovigo' (l'admin ha ricevuto la commissione)."""
     u = await need_user(request)
+    need_perm(u, "pagamenti")
     ctx = await make_ctx(u)
     p = await request.json()
     parte = p.get("parte")
@@ -1421,6 +1431,7 @@ async def pay_confirm(request: Request):
 @app.post("/api/pagamenti/annulla")
 async def pay_cancel(request: Request):
     u = await need_user(request)
+    need_perm(u, "pagamenti")
     ctx = await make_ctx(u)
     p = await request.json()
     b = await load_booking_for(ctx, p.get("bookingId", ""))
@@ -2000,6 +2011,8 @@ async def org_membro_crea(request: Request):
 @app.post("/api/org/membri/{mid}/accesso")
 async def org_membro_accesso(mid: str, request: Request):
     u, org = await _need_org_manager(request)
+    if mid == u["id"]:
+        raise HTTPException(400, "Per il tuo account usa il profilo")
     m = await _membro(mid, org)
     try:
         b = await request.json()
@@ -2017,6 +2030,8 @@ async def org_membro_accesso(mid: str, request: Request):
 @app.post("/api/org/membri/{mid}/disattiva")
 async def org_membro_disattiva(mid: str, request: Request):
     u, org = await _need_org_manager(request)
+    if mid == u["id"]:
+        raise HTTPException(400, "Per il tuo account usa il profilo")
     m = await _membro(mid, org)
     b = await json_obj(request)
     off = bool(b.get("disattivato", True))
@@ -2149,6 +2164,11 @@ async def health():
 
 @app.on_event("startup")
 async def startup():
+    async for o in db.orgs.find({}, {"_id": 1}):
+        if not await db.users.find_one({"orgId": o["_id"], "titolare": True}):
+            first = await db.users.find_one({"orgId": o["_id"], "ruolo": "organizzatore", "permessi": {"$in": [None, {}]}}, sort=[("createdAt", 1)])
+            if first:
+                await db.users.update_one({"_id": first["_id"]}, {"$set": {"titolare": True}})
     if not await raw_get("settings", "general"):
         await put("settings", {"id": "general", "commissione": 4, "accontoPct": 30, "modalitaCommissione": "separato", "banca": {}})
     if ADMIN_EMAIL and ADMIN_PASSWORD:

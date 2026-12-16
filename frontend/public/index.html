@@ -1390,8 +1390,8 @@ function crmDashboard(o){
   <div class="grid g4" style="margin:14px 0">
     <div class="card kpi"><div class="v">${act.length}</div><div class="l">Gruppi in programmazione</div></div>
     <div class="card kpi"><div class="v">${pax}</div><div class="l">Passeggeri prenotati</div></div>
-    <div class="card kpi"><div class="v">${eur(fatt)}</div><div class="l">Venduto · incassato ${eur(inc)}</div></div>
-    <div class="card kpi"><div class="v">${eur(comm)}</div><div class="l">Commissione OVIGO (${settings().commissione||4}%)</div></div>
+    ${can('prezzi')?`<div class="card kpi"><div class="v">${eur(fatt)}</div><div class="l">Venduto · incassato ${eur(inc)}</div></div>
+    <div class="card kpi"><div class="v">${eur(comm)}</div><div class="l">Commissione OVIGO (${settings().commissione||4}%)</div></div>`:''}
   </div>
   <h3>Da fare</h3>${alerts.length?`<div class="card list">${alerts.map(a=>`<div class="item small">⚠️ ${a}</div>`).join('')}</div>`:'<div class="empty">Tutto in ordine 👌</div>'}
   ${riskTable(act.filter(t=>daysTo(t.dataInizio)<=90))}
@@ -1399,8 +1399,8 @@ function crmDashboard(o){
 }
 function toursTable(list){
   if(!list.length) return '<div class="empty">Nessun tour. <a style="cursor:pointer" onclick="newTour()">Creane uno</a></div>';
-  return `<div class="card" style="overflow-x:auto"><table><tr><th>Tour</th><th>Partenza</th><th>Iscritti / minimo</th><th class="num">Venduto</th><th>Stato</th><th></th></tr>
-  ${list.map(t=>{ const cap=capacity(t), occ=occupied(t); return `<tr><td><b>${esc(t.titolo)}</b><div class="tiny muted">${TIPI[t.tipo]}</div></td><td class="small">${fdate(t.dataInizio,'y')}</td><td style="min-width:160px"><div class="small">${occ}/${cap} · min ${t.minPartecipanti}</div><div class="fill ${confirmed(t)?'ok':''}"><i style="width:${cap?occ/cap*100:0}%"></i></div></td><td class="num">${eur(tourRevenue(t))}</td><td>${t.stato==='pubblicato'?(confirmed(t)?'<span class="badge green">Confermato</span>':'<span class="badge">Pubblicato</span>'):t.stato==='annullato'?'<span class="badge red">Annullato</span>':'<span class="badge gray">Bozza</span>'}</td><td class="num"><button class="btn sm ghost" data-testid="tour-notify-btn-${t.id}" title="Notifica sul telefono a tutti gli iscritti" onclick="UI.gp='${t.id}';UI.sub='notificaGruppo';renderAll()">📲 Notifica</button><button class="btn sm" onclick="editTour('${t.id}')">Modifica</button></td></tr>`; }).join('')}</table></div>`;
+  return `<div class="card" style="overflow-x:auto"><table><tr><th>Tour</th><th>Partenza</th><th>Iscritti / minimo</th>${can('prezzi')?'<th class="num">Venduto</th>':''}<th>Stato</th><th></th></tr>
+  ${list.map(t=>{ const cap=capacity(t), occ=occupied(t); return `<tr><td><b>${esc(t.titolo)}</b><div class="tiny muted">${TIPI[t.tipo]}</div></td><td class="small">${fdate(t.dataInizio,'y')}</td><td style="min-width:160px"><div class="small">${occ}/${cap} · min ${t.minPartecipanti}</div><div class="fill ${confirmed(t)?'ok':''}"><i style="width:${cap?occ/cap*100:0}%"></i></div></td>${can('prezzi')?`<td class="num">${eur(tourRevenue(t))}</td>`:''}<td>${t.stato==='pubblicato'?(confirmed(t)?'<span class="badge green">Confermato</span>':'<span class="badge">Pubblicato</span>'):t.stato==='annullato'?'<span class="badge red">Annullato</span>':'<span class="badge gray">Bozza</span>'}</td><td class="num"><button class="btn sm ghost" data-testid="tour-notify-btn-${t.id}" title="Notifica sul telefono a tutti gli iscritti" onclick="UI.gp='${t.id}';UI.sub='notificaGruppo';renderAll()">📲 Notifica</button><button class="btn sm" onclick="editTour('${t.id}')">Modifica</button></td></tr>`; }).join('')}</table></div>`;
 }
 function crmTours(o){
   const all = orgTours(o.id), f = UI.tf||'prossimi';
@@ -3916,7 +3916,7 @@ async function forcePwSave(btn){
   if(a.length < 8){ toast('La password deve avere almeno 8 caratteri'); return; }
   if(a !== b){ toast('Le due password non coincidono'); return; }
   btn.disabled = true;
-  try{ const j = await api('POST','/auth/password',{new:a}); setToken(j.token); MUST_CHANGE = false; closeModal(); toast('Password aggiornata: benvenuto!'); await syncNow(true); const u = me(); if(u && u.ruolo==='organizzatore') go('crm'); else renderAll(); }
+  try{ const j = await api('POST','/auth/password',{new:a}); setToken(j.token); MUST_CHANGE = false; closeModal(); toast('Password aggiornata: benvenuto!'); await syncNow(true); const u = me(); if(!u) renderAll(); else if(u.ruolo==='organizzatore') go('crm'); else if(u.ruolo==='admin') go('admin'); else if(u.ruolo==='accompagnatore') go('staff'); else renderAll(); }
   catch(e){ toast(e.message); btn.disabled = false; }
 }
 async function afterAuth(j, dest){
@@ -4660,8 +4660,9 @@ function teamLoad(force){ if(TEAM_ST && !force && (TEAM_ST.loading || Date.now()
   api('GET','/org/membri').then(l=>{ TEAM_ST = {map:Object.fromEntries(l.map(x=>[x.id,x])), _at:Date.now()}; renderAll(); }).catch(e=>{ TEAM_ST = {map:{}, errore:e.message, _at:Date.now()}; renderAll(); }); }
 const TEAM_STATO = {attivo:['Attivo','green'], temp:['Password temporanea','amber'], temp_scaduta:['Password temporanea scaduta','red'], invito:['Invito inviato','blue'], nessun_accesso:['Senza accesso','gray']};
 function crmTeam(o){
+  if(me().permessi) return '<h2>👥 Team e accessi</h2><div class="notice">Solo il titolare dell\'agenzia può gestire il team.</div>';
   teamLoad();
-  const st = (TEAM_ST||{}).map||{}, membri = Object.values(S.users).filter(u=>u.orgId===o.id && ['organizzatore','accompagnatore'].includes(u.ruolo) && u.id!==CUR && !u.titolare);
+  const st = (TEAM_ST||{}).map||{}, membri = Object.values(S.users).filter(u=>u.orgId===o.id && ['organizzatore','accompagnatore'].includes(u.ruolo) && u.id!==CUR && !u.titolare && !(u.ruolo==='organizzatore' && !u.permessi && !u.creatoDa));
   const coll = membri.filter(u=>u.ruolo==='organizzatore'), acc = membri.filter(u=>u.ruolo==='accompagnatore');
   const badge = u => { if(u.disattivato) return '<span class="badge gray">Disattivato</span>'; const x = st[u.id]; if(!x) return '<span class="tiny muted">…</span>'; const [l,c] = TEAM_STATO[x.stato]||['—','gray']; return `<span class="badge ${c}" data-testid="team-stato-${u.id}">${l}</span>${x.stato==='temp'&&x.tempExp?`<div class="tiny muted">scade ${new Date(x.tempExp).toLocaleString('it-IT',{dateStyle:'short',timeStyle:'short'})}</div>`:''}${x.lastLogin?`<div class="tiny muted">ultimo accesso ${fdate(x.lastLogin.slice(0,10),'short')}</div>`:''}`; };
   const azioni = u => `<button class="btn sm" data-testid="team-access-${u.id}" onclick="teamAccesso('${u.id}')">🔑 Accesso</button> <button class="btn sm ghost" data-testid="team-toggle-${u.id}" onclick="teamDisattiva('${u.id}',${!u.disattivato})">${u.disattivato?'Riattiva':'Disattiva'}</button>`;

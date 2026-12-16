@@ -1,0 +1,44 @@
+{
+  "summary": "Iter 19: tested the agency team feature (collaboratori and accompagnatori with temporary passwords), backend and frontend. Backend: tests/test_ovigo_iter19_team.py, 24 of 26 passed. Passing: GET /org/membri gating (401 anon, 403 client, 403 accompagnatore, 403 collaborator, 400 admin without orgId, 200 admin with ?orgId=), stato values, tempExp and lastLogin. POST /org/membri validation (400 missing cognome, bad tipo, weak pw; 409 duplicate email). A collaborator with a temp pw gets passwordTemp:true and scade at +36h, stato temp. An accompagnatore without pw gets an invite link, stato invito. Admin creation with an orgId in the body works. Collaborator temp login gives mustChange; the change works; afterwards it still gets 403 on all /org/membri calls; /sync works. /accesso: a new temp pw invalidates the old token and the old password; the link option works; weak pw gives 400; another agency's member gives 404. Disable: the token becomes invalid and login returns 401; re-enabling restores login. Accompagnatore temp login, then change, ends with ruolo accompagnatore and stato attivo. All demo logins pass regression. Frontend: the full CRM flow as stefania works: sidebar link, both new buttons, modal validation toast, default perms crea=on/prezzi=off/pagamenti=off, Genera, org-cred-modal with the correct credentials text, stato badges with expiry, a perm checkbox that saves, team-access-modal (empty-pw toast, link modal, new temp pw creds), duplicate-email toast with the modal staying open, acc-new-btn on Accompagnatori, Rete buttons replacing the old inline form, Disattiva/Riattiva with confirm after which the disabled user cannot log in, and admin Società organizzatrici (3 rows). Collaborator UI login: force-pw-modal, then #crm with no 'Team e accessi' or 'Contabilità gruppi' link. Accompagnatore UI login: force-pw-modal, but after the change it lands on #home instead of the accompagnatore app (#staff).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "PUT /api/doc/users/{id} (check_write users branch, server.py ~L941)", "issue": "Privilege escalation. Any organizzatore of the org, including a limited collaborator (permessi set), can rewrite another team member's users doc. Only 'email' is kept. Verified: a collaborator changed a TEST accompagnatore into ruolo organizzatore with no permessi (full access) and got 200 (reverted afterwards). By the same code path a collaborator can grant itself... no, self is protected, but it can strip or alter another collaborator's permessi, or add permessi to the titolare (stefania), which locks the titolare out of team management (403). Fix: allow team writes only when the caller has no 'permessi' (manager), and keep U_PROTECTED (ruolo, permessi, orgId) unless the caller is the manager; never let anyone edit the titolare.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/org/membri/{id}/accesso and /disattiva", "issue": "The self-target block relies only on the users.titolare flag. Seed titolari (u_org1 stefania, u_org2, u_org3) have no titolare flag, so _membro accepts the manager's own id. Verified: POST /org/membri/u_org1/accesso {} as stefania returned 200, not 400 (it only created a reset link; the tester removed it). By code, stefania could also disable herself (permanent lockout) or set a temp pw on herself. Fix: in _membro reject mid == u['id'] with 400, and/or backfill titolare:true for the seed owners."},
+      {"endpoint": "permessi enforcement (backend)", "issue": "permessi.prezzi and permessi.pagamenti are enforced only in the UI. The backend never checks them: /sync still sends prices and costs, and /pagamenti/* is not gated by permessi.pagamenti. A collaborator without 'pagamenti' can call the payment endpoints directly (not exercised, code review only)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "forcePwSave", "issue": "After changing the temp password, an accompagnatore stays on #home (the public homepage) instead of going to the accompagnatore app. Only organizzatore is routed (go('crm')). Fix: reuse afterAuth routing (accompagnatore → go('staff'), admin → go('admin')).", "selector": "[data-testid=fp-save-btn]", "priority": "MEDIUM"},
+      {"component": "CRM Dashboard for collaborator with prezzi=false", "issue": "The Dashboard still shows sales figures: '€ 68.627 Venduto · incassato € 31.400', 'Commissione OVIGO', and a 'Venduto' column in 'Gruppi prossime partenze'. Only the tour editor 'Quote e margini' tab is hidden. Gate these with can('prezzi').", "selector": "#crm dashboard", "priority": "MEDIUM"},
+      {"component": "crmTeam render guard", "issue": "Setting UI.sub='team' as a collaborator renders the full Team page with the create, access and disable buttons, and lists Stefania (the titolare) as a manageable row. The API returns 403, so the risk is only cosmetic. The titolare also shows as a row because the seed users lack the titolare flag. Guard in renderCrm: if me().permessi, do not render crmTeam.", "selector": "[data-testid=team-new-coll-btn]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "team-new-modal (accompagnatore)", "issues": ["The pwTempField hint says 'al primo accesso l'organizzatore dovrà sceglierne una nuova'. This is wrong for collaborators and accompagnatori; use a neutral word ('la persona')."]},
+      {"screen": "Team table", "issues": ["Disabled rows render the 'Disattivato' badge without the data-testid team-stato-<id>, so the testid is missing in that state."]},
+      {"screen": "Rete page", "issues": ["The 'Collaboratori e accompagnatori' and 'Collaboratori con permessi' lists do not show the disabled state; disabled TEST users look active. The dead addCollaboratore() function is still in the code."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ovigo_iter19_team.py", "/app/test_reports/pytest/iter19.xml"],
+  "action_items": [
+    "HIGH: restrict PUT /api/doc/users for team members. Only the manager (organizzatore without permessi, or admin) may create or edit other org users. Keep ruolo, permessi and orgId unless the caller is the manager, and block edits to the titolare.",
+    "Block self-target in _membro (mid == caller id → 400) and/or set titolare:true on the seed owners u_org1, u_org2 and u_org3.",
+    "forcePwSave: route by role like afterAuth (accompagnatore → staff, admin → admin).",
+    "Hide Dashboard money KPIs and the Venduto column when !can('prezzi'). Consider backend enforcement of prezzi and pagamenti.",
+    "Guard crmTeam rendering for collaborators. Fix the pwTempField hint wording. Add the testid to the Disattivato badge."
+  ],
+  "critical_code_review_comments": [
+    "server.py L941: the users write rule trusts any org member. This is the root cause of the escalation.",
+    "_need_org_manager treats every organizzatore with falsy permessi as manager. Fine, but a doc PUT that sets permessi:{} or removes permessi on another collaborator upgrades it to manager. Same root cause as above.",
+    "org_membro_disattiva does not stop a manager from disabling itself when it is not flagged titolare."
+  ],
+  "updated_files": ["/app/backend/tests/test_ovigo_iter19_team.py"],
+  "success_rate": {"backend": "92% (24/26)", "frontend": "~90% (accompagnatore post-change routing wrong; prezzi leakage on dashboard)"},
+  "seed_data_creation": "Created and then disabled these TEST users in o_sole: test_coll_34f61c, test_acc_34f61c, test_admacc_34f61c, test_uicoll_6296c8 and test_uiacc_6296c8 (@example.com). All have disattivato:true. The escalation test changed test_acc_34f61c and it was reverted. The self-access test created a reset token on stefania's auth (u_org1); it was removed by the tester, and her password and v are unchanged. No demo users were disabled or given a temp pw.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with: REACT_APP_BACKEND_URL=... pytest tests/test_ovigo_iter19_team.py -p no:xdist. test_collab_cannot_escalate_other_member_permessi and test_access_self_400 are the expected-fail checks for the bugs above. UI login: page.evaluate(\"openAuth('login')\"), fill #lg_mail/#lg_pw, then doLogin(). The force modal is '#modal.on [data-testid=force-pw-modal]' with fp-new/fp-confirm/fp-save-btn."
+}
