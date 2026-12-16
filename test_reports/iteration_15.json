@@ -1,0 +1,37 @@
+{
+  "summary": "Tested admin creation of organizer companies, backend and frontend. Backend: 19/19 pytest pass (tests/test_ovigo_admin_orgs.py). Covered 401 anon and 403 client/agency on both endpoints; 400 for missing nome/cellulare/indirizzo/regione, missing titolare nome/cognome/email, invalid email and a non-dict body; 409 for duplicate email (giulia.rossi, case-insensitive) and duplicate P.IVA. On success: org rete/verificato/verificatoIl/creataDaAdmin/referente/default categoria are correct; the user is organizzatore + titolare:true + orgId; email:false. The link token sets a password, login works, the welcome org notification is visible, and the token is single-use. /invito: 404 for an unknown org. A new link does NOT break the existing password; the new link then works and the old password stops working. Frontend (admin@ovigo.it): the Società organizzatrici section lists companies with titolare/sede/rete/viaggi/stato. Filters work (da/ok/affiliata/indipendente/tutte = 1/3/3/0/4 on demo data). Search works. The modal creates the company and shows org-link-modal with the link and the 'email not active' note. The new company appears at the top of the list right away. Link accesso gives a new link. Verifica/Sospendi toggles, with a confirm on suspend. Full flow: titolare opens #reset-<token>, sets a password, lands in #crm of the new company with the 'Azienda in verifica' banner, and creates a published tour. That tour is NOT shown publicly while the company is unverified, IS shown after the admin verifies, and is hidden again after suspend. No JS errors. One real UI bug: the org-search input loses focus after the debounced re-render.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/sync (anonymous)", "issue": "Published tours of unverified/suspended orgs are still sent to anonymous users. Only the frontend publicTours() hides them by org.verificato. tour_level() does not check org verification, so the data is reachable through the API (confirmed with a TEST tour)."},
+      {"endpoint": "backend/.env PUBLIC_URL", "issue": "Invite links use PUBLIC_URL=https://5420b81d-...preview.emergentagent.com, not the current preview host. It is an alias of the same environment (same DB, the link works), but it must be updated for production or the links will point to the preview."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Admin > Società organizzatrici search", "issue": "oninput runs renderAll() after 300ms, which rebuilds the input and loses focus. If you type 'vi', pause, then type 'aggi', the value stays 'vi' and document.activeElement is null. Users can't type multi-word queries naturally.", "selector": "[data-testid=org-search]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin org list", "issues": ["The 'Sospendi' button (btn ghost) looks like plain text next to the outlined 'Link accesso' button. Cosmetic.", "aoVerifica() does not send the '✓ La tua azienda è stata verificata' notification to the org, unlike the older toggleVerify()."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_ovigo_admin_orgs.py", "/app/test_reports/pytest/pytest_admin_orgs.xml"],
+  "action_items": [
+    "Fix org-search focus loss: after renderAll, re-focus [data-testid=org-search] and restore the caret, or filter the rows without a full re-render.",
+    "Optional: make aoVerifica(id,true) notify the org, as toggleVerify does.",
+    "Optional/security: hide tours of unverified orgs in backend tour_level() for non-owner, non-admin users.",
+    "Make sure PUBLIC_URL is set to the production domain when deploying."
+  ],
+  "critical_code_review_comments": [
+    "_invito_titolare correctly keeps the existing hash and only overwrites the reset token. A new link invalidates any earlier unused link, which is expected.",
+    "/api/auth/reset bumps v, which logs out the titolare's other sessions when a re-invite link is used. Acceptable.",
+    "admin_crea_org does not check the PEC format (only stores it) and does not validate the P.IVA format. Minor."
+  ],
+  "updated_files": ["/app/backend/tests/test_ovigo_admin_orgs.py"],
+  "success_rate": {"backend": "100%", "frontend": "95% (one search focus bug)"},
+  "seed_data_creation": "Left in place (allowed): TEST_UI Viaggi 19d7d5 (verified; titolare test_ui_19d7d5@example.com, password never set) and TEST_UI Viaggi 0a56de (unverified; titolare test_ui_0a56de@example.com / TitPass2026!). The pytest companies, users and tours were deleted by id in teardown. The TEST visibility tour was deleted. Side effect on demo data: POST /invito on the Viaggi del Sole org left a pending 14-day reset token on Stefania's auth record. Her password is unchanged and her login still works. No demo org was suspended.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Admin section: ADMIN_SECTIONS.organizzatori (index.html ~L4560-4612). Backend: server.py ~L1790-1852. The reset modal uses #rs_pw/#rs_pw2 and the 'Salva e accedi' button. Login in Playwright: evaluate openAuth('login'), fill #lg_mail/#lg_pw, evaluate doLogin(). Public visibility check: publicTours() in the browser."
+}

@@ -137,15 +137,35 @@ def email_ok(e: str) -> bool:
     return bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", e or ""))
 
 
+_LAST_ORIGIN = {"url": ""}
+
+
+def request_origin(request: Request) -> str:
+    o = request.headers.get("origin")
+    if o and o.startswith("http"):
+        return o.rstrip("/")
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or ""
+    if host and not host.startswith(("localhost", "127.", "0.0.0.0")):
+        return f"{request.headers.get('x-forwarded-proto', 'https').split(',')[0]}://{host.split(',')[0]}"
+    return ""
+
+
 def base_url(request: Optional[Request]) -> str:
     if PUBLIC_URL:
         return PUBLIC_URL
     if request is not None:
-        o = request.headers.get("origin")
+        o = request_origin(request)
         if o:
-            return o.rstrip("/")
-        return str(request.base_url).rstrip("/")
-    return ""
+            return o
+    return _LAST_ORIGIN["url"]
+
+
+@app.middleware("http")
+async def remember_origin(request: Request, call_next):
+    o = request_origin(request)
+    if o:
+        _LAST_ORIGIN["url"] = o
+    return await call_next(request)
 
 
 # ------------------------------------------------------------------ email (Brevo)
@@ -314,7 +334,7 @@ async def email_for_notification(n: dict, url: str = ""):
     elif to == "admin":
         for a in await all_docs("users", {"ruolo": "admin"}):
             dest.append((a.get("email"), a.get("nome", "")))
-    link = url or PUBLIC_URL or ""
+    link = url or base_url(None)
     for em, name in dest:
         await send_mail(em, name, "OVIGO · " + (n.get("testo", "")[:70]), mail_html("Hai una nuova notifica", n.get("testo", ""), link))
 
@@ -547,6 +567,7 @@ class Ctx:
         self.my_tours, self.staff_tours, self.ref_tours, self.org_tours = set(), set(), set(), set()
         self.user_level: dict = {}
         self.invited_bookings = set()
+        self.orgs_ok: set = set()
 
     def ids(self):
         s = set()
@@ -569,6 +590,7 @@ def bump(ctx: Ctx, uid: str, lvl: str):
 
 async def make_ctx(u: Optional[dict]) -> Ctx:
     ctx = Ctx(u)
+    ctx.orgs_ok = {o["_id"] async for o in db.orgs.find({"verificato": True}, {"_id": 1})}
     async for t in db.tours.find({}, {"orgId": 1, "stato": 1, "privato": 1, "accompagnatoreId": 1, "referenteUserId": 1}):
         t["id"] = t["_id"]
         ctx.tours[t["id"]] = t
@@ -618,7 +640,7 @@ def tour_level(ctx: Ctx, t: Optional[dict]) -> Optional[str]:
         return "full"
     if t["id"] in ctx.my_tours or t["id"] in ctx.ref_tours or t["id"] in ctx.privati:
         return "pub"
-    if t.get("stato") == "pubblicato" and not t.get("privato"):
+    if t.get("stato") == "pubblicato" and not t.get("privato") and t.get("orgId") in ctx.orgs_ok:
         return "pub"
     return None
 
